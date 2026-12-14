@@ -8,7 +8,7 @@ tiles = []
 for p in imgs:
     im = Image.open(p).convert("RGB"); dr = ImageDraw.Draw(im); w, h = im.size
     lp = d / "labels" / p.parent.name / (p.stem + ".txt")
-    for l in lp.read_text().split("\n"):
+    for l in lp.read_text(encoding="utf-8").split("\n"):
         if l.strip():
             _, x, y, bw, bh = map(float, l.split())
             dr.rectangle([(x-bw/2)*w, (y-bh/2)*h, (x+bw/2)*w, (y+bh/2)*h], outline=(255, 0, 0), width=3)

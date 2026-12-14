@@ -27,7 +27,7 @@ def in_zone(b):
 
 # unseen images: unlabelled snapshots + one frame every 5 s of every video
 unseen = []
-labelled = set(json.loads((V2 / "status.json").read_text()))
+labelled = set(json.loads((V2 / "status.json").read_text(encoding="utf-8")))
 for p in sorted((R / "data" / "photos").glob("*.jpg")):
     if p.stem.replace("36#5$", "snap_") not in labelled:
         unseen.append(p)
@@ -48,12 +48,12 @@ for name, w, roi, imgsz in specs:
     for s in VAL:
         Image.open(V2 / "images" / f"{s}.jpg").convert("RGB").crop(roi).save(vd / "images/val" / f"{s}.jpg", quality=95)
         out = []
-        for l in (V2 / "labels" / f"{s}.txt").read_text().split("\n"):
+        for l in (V2 / "labels" / f"{s}.txt").read_text(encoding="utf-8").split("\n"):
             if l.strip():
                 c, x, y, bw, bh = l.split(); x, y, bw, bh = float(x)*1920, float(y)*1080, float(bw)*1920, float(bh)*1080
                 out.append(f"{c} {(x-roi[0])/cw:.6f} {(y-roi[1])/ch:.6f} {bw/cw:.6f} {bh/ch:.6f}\n")
-        (vd / "labels/val" / f"{s}.txt").write_text("".join(out))
-    (vd / "data.yaml").write_text(f"path: {vd}\ntrain: images/val\nval: images/val\nnc: 1\nnames:\n  0: kise\n")
+        (vd / "labels/val" / f"{s}.txt").write_text("".join(out), encoding="utf-8")
+    (vd / "data.yaml").write_text(f"path: {vd}\ntrain: images/val\nval: images/val\nnc: 1\nnames:\n  0: kise\n", encoding="utf-8")
     met = m.val(data=str(vd / "data.yaml"), imgsz=imgsz, device="mps", batch=4, verbose=False, plots=False,
                 project=str(tmp / "runs"), name=name)
     # (b) unseen images

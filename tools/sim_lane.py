@@ -29,7 +29,7 @@ DATA, TRK_CFG = {}, None
 
 def init():
     global TRK_CFG
-    TRK_CFG = SimpleNamespace(**yaml.safe_load((R / "config/bytetrack_long.yaml").read_text()))
+    TRK_CFG = SimpleNamespace(**yaml.safe_load((R / "config/bytetrack_long.yaml").read_text(encoding="utf-8")))
     for p in sorted((R / "results/sim").glob("cache_*.npz")):
         z = np.load(p); t, off, bx = z["t"], z["off"], z["boxes"]
         DATA[p.stem[6:]] = (t, [bx[off[i]:off[i + 1]] for i in range(len(t))])

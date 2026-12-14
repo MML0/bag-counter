@@ -25,5 +25,5 @@ for lbl in sorted(labels.glob("*.txt")):
     shutil.copy2(lbl, out / "labels" / split / f"{safe}.txt")
     n[split] += 1
 (out / "data.yaml").write_text(
-    f"path: {out}\ntrain: images/train\nval: images/val\nnc: 1\nnames:\n  0: kise\n")
+    f"path: {out}\ntrain: images/train\nval: images/val\nnc: 1\nnames:\n  0: kise\n", encoding="utf-8")
 print(n)

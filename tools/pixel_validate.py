@@ -50,12 +50,12 @@ def paint(crop, occ, rng):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--db", default="results/pixel/validation.db"); ap.add_argument("--only")
     a = ap.parse_args()
-    cfg = yaml.safe_load((R / "config/camera.yaml").read_text()); x1, y1, x2, y2 = cfg["roi"]
+    cfg = yaml.safe_load((R / "config/camera.yaml").read_text(encoding="utf-8")); x1, y1, x2, y2 = cfg["roi"]
     dbp = R / a.db; dbp.parent.mkdir(parents=True, exist_ok=True)
     db = connect(dbp); lock = threading.Lock(); ev = Evidence(R, db, lock)
     if not a.db.startswith("data/"):   # keep validation evidence next to its DB, not in data/evidence
         ev.dir = dbp.parent / "evidence"; ev.dir.mkdir(exist_ok=True)
-    lanes = {k: json.loads((R / f"results/sim/lane_{k}.json").read_text()) for k in V if (R / f"results/sim/lane_{k}.json").exists()}
+    lanes = {k: json.loads((R / f"results/sim/lane_{k}.json").read_text(encoding="utf-8")) for k in V if (R / f"results/sim/lane_{k}.json").exists()}
     report = []
     for name, key, s0, s1, occ, t_on in SCEN:
         if a.only and name not in a.only.split(","): continue

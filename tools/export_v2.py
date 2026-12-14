@@ -28,12 +28,12 @@ RW, RH = ROI[2] - ROI[0], ROI[3] - ROI[1]
 VAL = {"snap_20261209133743434", "snap_20261209134152913",
        "snap_20261209134336211", "IPC1849414207_S20261130112011_t160s"}
 random.seed(0)
-status = json.loads((V2 / "status.json").read_text())
+status = json.loads((V2 / "status.json").read_text(encoding="utf-8"))
 
 
 def boxes(s):
     out = []
-    for line in (V2 / "labels" / f"{s}.txt").read_text().split("\n"):
+    for line in (V2 / "labels" / f"{s}.txt").read_text(encoding="utf-8").split("\n"):
         if line.strip():
             c, x, y, w, h = line.split()[:5]; x, y, w, h = map(float, (x, y, w, h))
             out.append((int(c), (x-w/2)*W, (y-h/2)*H, (x+w/2)*W, (y+h/2)*H))
@@ -60,7 +60,7 @@ def write(ds, split, name, im, lines):
     for sub in ("images", "labels"):
         (R / ds / sub / split).mkdir(parents=True, exist_ok=True)
     im.save(R / ds / "images" / split / f"{name}.jpg", quality=95)
-    (R / ds / "labels" / split / f"{name}.txt").write_text("".join(lines))
+    (R / ds / "labels" / split / f"{name}.txt").write_text("".join(lines), encoding="utf-8")
 
 
 n = {"train": 0, "val": 0}; skipped = {"excluded": 0, "unreviewed_prelabel": 0}; masked = 0
@@ -72,7 +72,7 @@ for s, st in sorted(status.items()):
         skipped["unreviewed_prelabel"] += 1; continue
     im = Image.open(V2 / "images" / f"{s}.jpg").convert("RGB")
     mp = V2 / "masks" / f"{s}.json"
-    masks = json.loads(mp.read_text()) if mp.exists() else []
+    masks = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else []
     if masks:
         dr = ImageDraw.Draw(im); masked += 1
         for m in masks:
@@ -99,5 +99,5 @@ for split in ("train", "val"):
 
 for ds in ("datasets/v2_full", "datasets/v2_crop"):
     (R / ds / "data.yaml").write_text(f"path: {R/ds}\ntrain: images/train\nval: images/val\nnc: 1\nnames:\n  0: kise\n"
-                                      f"# ROI x1,y1,x2,y2 = {list(ROI)} (crop frames to this before inference)\n")
+                                      f"# ROI x1,y1,x2,y2 = {list(ROI)} (crop frames to this before inference)\n", encoding="utf-8")
 print(f"exported {n}  masked images: {masked}  skipped: {skipped}  ROI {ROI} ({RW}x{RH})  bg_ratio {BG_RATIO}")

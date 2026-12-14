@@ -49,10 +49,21 @@ jobs:
           name: BagCounter-windows
           path: BagCounter-${{ env.VERSION }}-windows.zip
           retention-days: 30
+      - name: Release notes for this version (from CHANGELOG.md)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $lines = Get-Content CHANGELOG.md -Encoding utf8
+          $head = ($lines | Select-Object -First 3) -join "`n"
+          $start = [array]::IndexOf($lines, ($lines | Where-Object { $_ -match "^## v$([regex]::Escape($env:VERSION))\b" } | Select-Object -First 1))
+          if ($start -lt 0) { throw "CHANGELOG.md has no '## v$env:VERSION' section" }
+          $end = $start + 1; while ($end -lt $lines.Count -and $lines[$end] -notmatch '^## v') { $end++ }
+          $body = ($lines[($start + 1)..($end - 1)]) -join "`n"
+          Set-Content -Path release_notes.md -Value ($head + "`n" + $body) -Encoding utf8
       - name: Attach to release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: Bag Counter ${{ github.ref_name }}
-          body_path: CHANGELOG.md
+          body_path: release_notes.md
           files: BagCounter-${{ env.VERSION }}-windows.zip

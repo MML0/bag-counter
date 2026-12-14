@@ -12,7 +12,8 @@ from datetime import datetime
 from pathlib import Path
 
 PRE_S, POST_S, BUF_S, CLIP_FPS = 8.0, 4.0, 10.0, 6
-MERGE_S, RETAIN_DAYS, MAX_BYTES = 600, 30, 2 * 1024 ** 3
+MERGE_S, RETAIN_DAYS, MAX_BYTES = 600, 30, 2 * 1024 ** 3     # retention + cap: overridden from data/settings.json
+MIN_FREE_BYTES = 2 * 1024 ** 3                                 # keep this much free on the disk: oldest evidence goes first
 FFMPEG = shutil.which("ffmpeg")
 if not FFMPEG:                                  # packaged app: use the ffmpeg shipped with imageio-ffmpeg
     try:
@@ -20,6 +21,13 @@ if not FFMPEG:                                  # packaged app: use the ffmpeg s
         FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
         FFMPEG = None
+
+
+def disk_free(p):
+    try:
+        return shutil.disk_usage(p).free
+    except OSError:
+        return float("inf")
 
 
 class Evidence:
@@ -61,7 +69,8 @@ class Evidence:
                                   (t, t, kind, severity, json.dumps(meta, ensure_ascii=False), thumb))
             self.db.commit(); iid = cur.lastrowid
         self.open[kind] = (iid, t)
-        if FFMPEG: self.pending.append((t + POST_S, iid, month / f"{stem}.mp4", t))
+        if FFMPEG and disk_free(self.dir) > MIN_FREE_BYTES / 4:     # nearly full disk: keep the record + thumbnail only
+            self.pending.append((t + POST_S, iid, month / f"{stem}.mp4", t))
         return iid
 
     def end(self, t, kind):
@@ -95,6 +104,8 @@ class Evidence:
         total = sum(f.stat().st_size for f in files)
         while files and total > MAX_BYTES:
             f = files.pop(0); total -= f.stat().st_size; f.unlink(missing_ok=True)
+        while files and disk_free(self.dir) < MIN_FREE_BYTES:      # the disk is filling up (videos, other programs)
+            f = files.pop(0); f.unlink(missing_ok=True)
         for d in self.dir.iterdir():
             if d.is_dir() and not any(d.iterdir()): d.rmdir()
         with self.dblock:                       # forget files that are gone; keep the incident rows themselves

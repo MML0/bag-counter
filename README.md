@@ -99,6 +99,11 @@ latest anomalies), **گزارش‌ها** (60-day daily, 12 Jalali months, 5-week
   and smoke-tests the exe first (model + tracker + ffmpeg + web API). Unzip, double-click
   `BagCounter.exe`: a console shows the address and admin password, and the dashboard opens in the browser.
   Data (settings, databases, evidence, `data/videos/` for test videos) lives next to the exe.
+  **Extract the zip first.** Run from inside the zip/rar, it lives in a temp folder and loses everything (it warns you).
+- **Admin → disk space and cleanup:** disk usage, deleting test videos, deleting anomaly pictures/clips or old warnings
+  older than N days, and automatic cleanup limits (days to keep, size cap, free space to always keep).
+- **Admin → start from zero:** after testing, empty the real (`data/counts.db`) or the test data (`data/counts_demo.db`):
+  counts, totals, warnings and their files. You must type `RESET` to confirm. Settings and the learned line are kept.
 - **macOS / local build:** `pip install pyinstaller` then `pyinstaller --noconfirm packaging/bagcounter.spec`
   → `dist/BagCounter/BagCounter`; data goes to `~/BagCounter` (override with `BAGCOUNTER_HOME`).
 - `--selftest` checks a build (used by CI); `--no-browser` skips opening the browser; `--version` prints the version.

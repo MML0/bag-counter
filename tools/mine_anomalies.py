@@ -41,7 +41,7 @@ def safe(stem):
 for d in ("images", "labels", "masks", "preds"):
     (V2 / d).mkdir(parents=True, exist_ok=True)
 status_p = V2 / "status.json"
-status = json.loads(status_p.read_text()) if status_p.exists() else {}
+status = json.loads(status_p.read_text(encoding="utf-8")) if status_p.exists() else {}
 for lbl in sorted((R / "data" / "annotations_v1" / "labels").glob("*.txt")):
     s = safe(lbl.stem)
     if s in status:
@@ -75,7 +75,7 @@ def in_zone(b):
 
 def read_labels(p):
     out = []
-    for line in p.read_text().split("\n"):
+    for line in p.read_text(encoding="utf-8").split("\n"):
         if line.strip():
             _, x, y, w, h = map(float, line.split()[:5])
             out.append([(x-w/2)*W, (y-h/2)*H, (x+w/2)*W, (y+h/2)*H])
@@ -189,19 +189,19 @@ try:
             pre = [p for p in preds_cache[s]["crop"] if p[4] >= PRELABEL_CONF]
             (V2 / "labels" / f"{s}.txt").write_text("".join(
                 f"0 {(p[0]+p[2])/2/W:.6f} {(p[1]+p[3])/2/H:.6f} {(p[2]-p[0])/W:.6f} {(p[3]-p[1])/H:.6f}\n"
-                for p in pre))
+                for p in pre), encoding="utf-8")
             status[s] = {"source": "mined", "reviewed": False, "prelabel": True}
     for s, P in preds_cache.items():
         if s in status:
-            (V2 / "preds" / f"{s}.json").write_text(json.dumps(P))
+            (V2 / "preds" / f"{s}.json").write_text(json.dumps(P), encoding="utf-8")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
-(V2 / "queue.json").write_text(json.dumps(queue, indent=1))
+(V2 / "queue.json").write_text(json.dumps(queue, indent=1), encoding="utf-8")
 # Merge with whatever the annotator saved while we were running: the user's edits always win.
-latest = json.loads(status_p.read_text()) if status_p.exists() else {}
+latest = json.loads(status_p.read_text(encoding="utf-8")) if status_p.exists() else {}
 for s, e in latest.items():
     if e.get("reviewed") or e.get("prelabel") is False or s not in status:
         status[s] = {**status.get(s, {}), **e}
-status_p.write_text(json.dumps(status, indent=1))
+status_p.write_text(json.dumps(status, indent=1), encoding="utf-8")
 print(f"queue: {len(queue)} items -> {V2/'queue.json'}")

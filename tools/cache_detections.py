@@ -10,7 +10,7 @@ from ultralytics import YOLO
 
 ap = argparse.ArgumentParser(); ap.add_argument("root", type=Path); ap.add_argument("--videos", default="data/videos/*.mp4")
 a = ap.parse_args(); R = a.root
-cfg = yaml.safe_load((R / "config/camera.yaml").read_text())
+cfg = yaml.safe_load((R / "config/camera.yaml").read_text(encoding="utf-8"))
 model = YOLO(str(R / cfg["model"])); x1, y1, x2, y2 = cfg["roi"]
 out = R / "results/sim"; out.mkdir(parents=True, exist_ok=True)
 for v in sorted(R.glob(a.videos)):

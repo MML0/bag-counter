@@ -39,7 +39,7 @@ ap.add_argument("--db", help="count database (default: db in config/camera.yaml)
 ap.add_argument("--log", action="store_true", help="video files: log counts to the database too")
 ap.add_argument("--no-log", action="store_true", help="never write to the database")
 args = ap.parse_args()
-cfg = yaml.safe_load(Path(args.config).read_text())
+cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
 source = args.source or os.environ.get("RTSP_URL") or str(cfg["source"])
 rel = lambda p: str(p if Path(p).is_absolute() else R / p)
 

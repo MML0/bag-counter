@@ -33,7 +33,7 @@ def write(split, name, img, lines):
     (OUT / "images" / split).mkdir(parents=True, exist_ok=True)
     (OUT / "labels" / split).mkdir(parents=True, exist_ok=True)
     img.save(OUT / "images" / split / f"{name}.jpg", quality=95)
-    (OUT / "labels" / split / f"{name}.txt").write_text("".join(lines))
+    (OUT / "labels" / split / f"{name}.txt").write_text("".join(lines), encoding="utf-8")
 
 
 if OUT.exists():
@@ -48,7 +48,7 @@ for lbl in sorted(LABELS.glob("*.txt")):
         continue
     split = "val" if lbl.stem in VAL else "train"
     out = []
-    for line in lbl.read_text().split("\n"):
+    for line in lbl.read_text(encoding="utf-8").split("\n"):
         if not line.strip():
             continue
         c, xc, yc, bw, bh = line.split()
@@ -92,5 +92,5 @@ for split in ("train", "val"):
 
 (OUT / "data.yaml").write_text(
     f"path: {OUT}\ntrain: images/train\nval: images/val\nnc: 1\nnames:\n  0: kise\n"
-    f"# ROI x1,y1,x2,y2 = {ROI} (crop frames to this before inference)\n")
+    f"# ROI x1,y1,x2,y2 = {ROI} (crop frames to this before inference)\n", encoding="utf-8")
 print("positives", count, "backgrounds", bg)

@@ -149,7 +149,8 @@ function updateLiveCard() {
     <span>${icon('timer')} آخرین کیسه: ${ago(LIVE.last_count, LIVE.now)}</span>
     <span>${icon('gauge')} <span class="ltr">${dec(LIVE.fps)}</span> فریم/ثانیه · <span class="ltr">${num(LIVE.infer_ms)}</span> میلی‌ثانیه پردازش</span>
     <span>${icon('eye')} ${num(LIVE.viewers)} بیننده</span>
-    ${LIVE.error ? `<span style="color:var(--bad)">${icon('circle-x')} ${esc(LIVE.error)}</span>` : ''}`;
+    ${LIVE.error ? `<span style="color:var(--bad)">${icon('circle-x')} ${errHtml(LIVE)}</span>` : ''}
+    ${LIVE.temp_home ? `<span style="color:var(--bad)">${icon('triangle-exclamation-point')} برنامه از داخل فایل فشرده (zip/rar) اجرا شده و هر چیزی که ذخیره کند با بستن آن پاک می‌شود. ابتدا پوشهٔ BagCounter را از فایل فشرده بیرون بکشید (Extract) و از آنجا اجرا کنید.</span>` : ''}`;
 }
 
 /* ---------- charts ---------- */
@@ -297,8 +298,18 @@ function renderAnomalies(v) {
   v.querySelectorAll('.chip').forEach((b) => (b.onclick = () => { anomFilter = b.dataset.k; renderAnomalies(v); })); bindThumbs(v);
 }
 
+const ERRS = { no_video: 'ویدیوی آزمایشی پیدا نشد — یک فایل mp4 در پوشهٔ <code class="latin">data/videos</code> کنار برنامه بگذارید، یا در «مدیریت» دوربین زنده (RTSP) را انتخاب کنید.' };
+const errHtml = (st) => (st.error_code && ERRS[st.error_code]) || `<span class="ltr latin" style="word-break:break-all">${esc(st.error)}</span>`;
+const fmtBytes = (b) => { if (b == null) return '—'; const u = ['بایت', 'کیلوبایت', 'مگابایت', 'گیگابایت', 'ترابایت']; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; }
+  return `<span class="ltr">${b.toLocaleString('en-US', { maximumFractionDigits: i >= 3 ? 1 : 0 })}</span> ${u[i]}`; };
+
 /* ---------- admin ---------- */
 const PW = () => sessionStorage.getItem('adminpw') || '';
+async function adminGet(url) {
+  const r = await fetch(url, { headers: { 'X-Admin-Password': PW() } });
+  if (r.status === 401) { sessionStorage.removeItem('adminpw'); renderAdmin($('#view')); throw new Error('unauthorized'); }
+  return r.json();
+}
 async function adminFetch(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Password': PW() }, body: JSON.stringify(body || {}) });
   if (r.status === 401) { sessionStorage.removeItem('adminpw'); renderAdmin($('#view')); throw new Error('unauthorized'); }
@@ -356,13 +367,43 @@ async function renderAdmin(v) {
         <label class="row" style="gap:8px;margin-bottom:10px"><input id="srv-lan" type="checkbox" style="width:18px;height:18px"> دسترسی از شبکه (گوشی و تبلت)</label>
         <button class="btn btn-primary" id="srv-save">${icon('circle-check')} ذخیره و اعمال</button></div>
       <div class="help" id="srv-urls" style="margin-top:8px"></div><div class="result" id="srv-res"></div></section>
+    <section class="card span-12"><div class="card-h"><span class="icon-tile t-sky">${icon('hard-drive')}</span><div><h2>فضای دیسک و پاک‌سازی</h2><div class="sub">فضای دیسکی که برنامه روی آن است، حجم داده‌ها، و پاک کردن ویدیوها، تصاویر و هشدارهای قدیمی</div></div>
+      <button class="end btn btn-ghost btn-icon" id="st-refresh" aria-label="تازه‌سازی">${icon('refresh-cw')}</button></div>
+      <div id="st-disk"></div>
+      <div class="grid st-grid">
+        <div><h3 class="st-h">${icon('film')} ویدیوهای آزمایشی</h3><div id="st-videos"></div></div>
+        <div><h3 class="st-h">${icon('camera-off')} تصاویر و کلیپ‌های ناهنجاری</h3><div id="st-evidence"></div>
+          <div class="row st-row"><span>پاک کردن فایل‌های قدیمی‌تر از</span><input id="st-ev-days" class="ltr st-num" type="number" min="0" max="3650" value="7"><span>روز</span>
+            <button class="btn btn-soft" id="st-ev-del">${icon('trash-2')} پاک کن</button></div>
+          <p class="help">خود ناهنجاری‌ها در فهرست می‌مانند، فقط تصویر و کلیپشان پاک می‌شود.</p></div>
+        <div><h3 class="st-h">${icon('triangle-exclamation-point')} هشدارهای قدیمی</h3><div id="st-incidents"></div>
+          <div class="row st-row"><span>پاک کردن هشدارهای قدیمی‌تر از</span><input id="st-in-days" class="ltr st-num" type="number" min="0" max="3650" value="30"><span>روز</span>
+            <button class="btn btn-soft" id="st-in-del">${icon('trash-2')} پاک کن</button></div>
+          <p class="help">هشدار و تصویر و کلیپش با هم پاک می‌شوند. شمارش کیسه‌ها دست نمی‌خورد.</p></div>
+        <div><h3 class="st-h">${icon('settings')} پاک‌سازی خودکار</h3>
+          <div class="row st-row"><span>نگه‌داشتن تصاویر و کلیپ‌ها</span><input id="st-days" class="ltr st-num" type="number" min="1" max="3650"><span>روز</span></div>
+          <div class="row st-row"><span>حداکثر حجم تصاویر و کلیپ‌ها</span><input id="st-maxgb" class="ltr st-num" type="number" min="0.1" step="0.1"><span>گیگابایت</span></div>
+          <div class="row st-row"><span>همیشه آزاد نگه دار روی دیسک</span><input id="st-free" class="ltr st-num" type="number" min="0" step="0.5"><span>گیگابایت</span></div>
+          <button class="btn btn-primary" id="st-save" style="margin-top:6px">${icon('circle-check')} ذخیره</button>
+          <p class="help">هر ساعت بررسی می‌شود؛ وقتی حد پر شود قدیمی‌ترین فایل‌ها اول پاک می‌شوند.</p></div>
+      </div>
+      <div class="result" id="st-res"></div></section>
+    <section class="card span-12 danger"><div class="card-h"><span class="icon-tile t-bad">${icon('rotate-ccw')}</span><div><h2>شروع از صفر</h2><div class="sub">پس از پایان آزمایش‌ها، شمارش‌ها و هشدارها را صفر کنید تا آمار واقعی از امروز شروع شود</div></div></div>
+      <div class="row" style="align-items:flex-end;gap:14px">
+        <div class="field" style="margin:0;flex:1 1 220px"><label for="rs-target">کدام داده</label><select id="rs-target">
+          <option value="live">داده‌های واقعی (دوربین زنده)</option><option value="test">داده‌های آزمایشی (ویدیو و سابقهٔ نمونه)</option></select></div>
+        <div class="field" style="margin:0;flex:1 1 220px"><label for="rs-confirm">برای تأیید بنویسید <b class="latin">RESET</b></label><input id="rs-confirm" class="ltr" autocomplete="off" spellcheck="false"></div>
+        <button class="btn btn-danger" id="rs-go" disabled>${icon('rotate-ccw')} صفر کن</button></div>
+      <div class="help" id="rs-info" style="margin-top:8px"></div>
+      <p class="help">همهٔ شمارش‌ها، آمار ساعتی و روزانه، هشدارها و تصاویر و کلیپ‌هایشان پاک می‌شوند و برنمی‌گردند. تنظیمات، رمز، خط شمارش و مسیر آموخته‌شده می‌مانند.</p>
+      <div class="result" id="rs-res"></div></section>
     <section class="card span-5"><div class="card-h"><span class="icon-tile t-sky">${icon('settings')}</span><div><h2>تنظیمات شمارش</h2><div class="sub">از <code class="latin">config/camera.yaml</code></div></div></div>
       <dl class="kv"><dt>مدل</dt><dd class="ltr latin">kise_crop_v2 · YOLO26n</dd><dt>ناحیهٔ تصویر</dt><dd class="ltr latin">x 448–1088, y 340–700</dd><dt>جهت حرکت</dt><dd>چپ به راست تصویر</dd><dt>ردیاب</dt><dd>ByteTrack · نگه‌داشت شناسه حدود ۸ ثانیه</dd></dl>
       <button class="btn btn-ghost" style="margin-top:16px" id="b-logout">${icon('lock')} خروج از مدیریت</button></section>
   </div>`;
   const paintState = (st) => { $('#state-kv').innerHTML = `<dt>منبع</dt><dd>${st.mode === 'test' ? 'ویدیوی آزمایشی' : 'دوربین زنده'}</dd><dt>آدرس / فایل</dt><dd class="ltr latin" style="word-break:break-all">${esc(st.source)}</dd>
       <dt>وضعیت</dt><dd>${STATUS[st.status] || st.status}</dd><dt>سرعت</dt><dd><span class="ltr">${dec(st.fps)}</span> فریم/ثانیه · <span class="ltr">${num(st.infer_ms)}</span> میلی‌ثانیه</dd>
-      <dt>شمارش این پخش</dt><dd>${num(st.session_count)}</dd>${st.error ? `<dt>خطا</dt><dd style="color:var(--bad)" class="ltr latin">${esc(st.error)}</dd>` : ''}`; };
+      <dt>شمارش این پخش</dt><dd>${num(st.session_count)}</dd>${st.error ? `<dt>خطا</dt><dd style="color:var(--bad)">${errHtml(st)}</dd>` : ''}`; };
   paintState(cfg.state);
   const snap = () => ($('#snap').src = '/api/admin/snapshot?t=' + Date.now()); snap();
   $('#b-snap').onclick = snap;
@@ -413,6 +454,60 @@ async function renderAdmin(v) {
   $('#ln-lock').onclick = async () => { const r = await adminFetch('/api/admin/lane', { action: $('#ln-lock').dataset.locked ? 'unlock' : 'lock' }); lres(r.ok, r.ok ? 'انجام شد' : r.message); setTimeout(paintLane, 1200); };
   $('#ln-set').onclick = async () => { const x = Number($('#ln-x').value); const r = await adminFetch('/api/admin/lane', { action: 'set', x }); lres(r.ok, r.ok ? 'خط تنظیم و قفل شد' : 'عدد باید بین ۲۰ و ۶۲۰ باشد'); setTimeout(paintLane, 1200); };
   $('#ln-relearn').onclick = async () => { const r = await adminFetch('/api/admin/lane', { action: 'relearn' }); lres(r.ok, r.ok ? 'مسیر از نو یاد گرفته می‌شود (چند دقیقه کار نوار لازم است)' : r.message); setTimeout(paintLane, 1200); };
+  // ---- storage + cleanup
+  const sres = (ok, html) => { const r = $('#st-res'); r.className = 'result ' + (ok ? 'ok' : 'bad'); r.innerHTML = `${icon(ok ? 'circle-check' : 'circle-x')} ${html}`; };
+  let ST = null;
+  const paintStorage = async () => {
+    const d = ST = await adminGet('/api/admin/storage'); const k = d.disk, pct = Math.round(100 * k.used / k.total);
+    const lvl = k.free < d.retention.min_free_gb * 1024 ** 3 ? 'bad' : pct >= 85 ? 'warn' : 'ok';
+    $('#st-disk').innerHTML = `<div class="st-meter ${lvl}"><i style="width:${pct}%"></i></div>
+      <div class="st-legend"><span>دیسک <span class="ltr latin">${esc(k.path)}</span>: ${fmtBytes(k.used)} از ${fmtBytes(k.total)} پر (${num(pct)}٪)</span>
+        <b>${fmtBytes(k.free)} آزاد</b><span>داده‌های برنامه: ${fmtBytes(d.total_bytes)}</span></div>
+      ${lvl === 'bad' ? `<div class="result bad">${icon('triangle-exclamation-point')} فضای دیسک کم است؛ کلیپ‌های تازه ذخیره نمی‌شوند تا جا باز شود.</div>` : ''}`;
+    $('#st-videos').innerHTML = d.videos.length ? `<ul class="st-list">${d.videos.map((x) => `<li><span class="ltr latin st-name" title="${esc(x.name)}">${esc(x.name)}</span><span>${fmtBytes(x.bytes)}</span>
+      ${x.in_use ? '<span class="badge">در حال پخش</span>' : `<button class="btn btn-ghost btn-icon" data-del="${esc(x.path)}" aria-label="پاک کردن ${esc(x.name)}">${icon('trash-2')}</button>`}</li>`).join('')}</ul>`
+      : '<span class="mute">ویدیویی در <code class="latin">data/videos</code> نیست</span>';
+    const e = d.evidence;
+    $('#st-evidence').innerHTML = `<p>${num(e.files)} فایل · ${fmtBytes(e.bytes)}${e.oldest ? ` · قدیمی‌ترین: ${fmtDay(e.oldest)}` : ''}</p>`;
+    const db = (x, t) => x ? `<li>${t}: ${num(x.counts)} کیسه${x.first ? ` از ${fmtDay(x.first)}` : ''} · ${num(x.incidents)} هشدار · ${fmtBytes(x.bytes)}</li>` : '';
+    $('#st-incidents').innerHTML = `<ul class="st-list plain">${db(d.dbs.live, 'واقعی')}${db(d.dbs.test, 'آزمایشی')}</ul>`;
+    $('#st-days').value = d.retention.evidence_days; $('#st-maxgb').value = d.retention.evidence_max_gb; $('#st-free').value = d.retention.min_free_gb;
+    paintReset();
+    v.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+      const name = b.dataset.del.split('/').pop();
+      if (!confirm(`ویدیوی «${name}» برای همیشه پاک شود؟`)) return;
+      const r = await adminFetch('/api/admin/storage', { action: 'video', path: b.dataset.del });
+      sres(r.ok, r.ok ? `پاک شد — ${fmtBytes(r.bytes)} آزاد شد` : r.message === 'in_use' ? 'این ویدیو در حال پخش است؛ اول ویدیوی دیگری را انتخاب کنید' : 'پاک نشد'); paintStorage();
+    }));
+  };
+  const fmtDay = (ts) => fa({ year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(ts * 1000));
+  paintStorage(); $('#st-refresh').onclick = paintStorage;
+  const cleanup = (action, days, what) => async () => {
+    const n = Number($(days).value); if (!(n >= 0)) return sres(false, 'عدد روز را درست وارد کنید');
+    if (!confirm(`${what} قدیمی‌تر از ${n} روز برای همیشه پاک شوند؟`)) return;
+    const r = await adminFetch('/api/admin/storage', { action, days: n });
+    sres(r.ok, r.ok ? (action === 'evidence' ? `${num(r.files)} فایل پاک شد — ${fmtBytes(r.bytes)} آزاد شد` : `${num(r.rows)} هشدار و ${num(r.files)} فایل پاک شد`) : 'انجام نشد');
+    paintStorage(); pollSummary();
+  };
+  $('#st-ev-del').onclick = cleanup('evidence', '#st-ev-days', 'تصاویر و کلیپ‌های');
+  $('#st-in-del').onclick = cleanup('incidents', '#st-in-days', 'هشدارهای');
+  $('#st-save').onclick = async () => {
+    const r = await adminFetch('/api/admin/storage', { action: 'retention', evidence_days: Number($('#st-days').value), evidence_max_gb: Number($('#st-maxgb').value), min_free_gb: Number($('#st-free').value) });
+    sres(r.ok, r.ok ? 'ذخیره شد و پاک‌سازی اجرا شد' : 'مقدارها معتبر نیستند'); setTimeout(paintStorage, 1500);
+  };
+  // ---- reset
+  const paintReset = () => { if (!ST) return; const x = ST.dbs[$('#rs-target').value];
+    $('#rs-info').innerHTML = x ? `اکنون: ${num(x.counts)} کیسه و ${num(x.incidents)} هشدار${x.first ? ` (از ${fmtDay(x.first)})` : ''}` : 'هنوز داده‌ای ثبت نشده'; };
+  $('#rs-target').onchange = paintReset;
+  $('#rs-confirm').oninput = () => ($('#rs-go').disabled = $('#rs-confirm').value.trim() !== 'RESET');
+  $('#rs-go').onclick = async () => {
+    const target = $('#rs-target').value, label = target === 'live' ? 'داده‌های واقعی' : 'داده‌های آزمایشی';
+    if (!confirm(`همهٔ ${label} پاک شود؟ این کار برگشت‌پذیر نیست.`)) return;
+    const r = await adminFetch('/api/admin/reset', { target, confirm: 'RESET' }); const o = $('#rs-res');
+    o.className = 'result ' + (r.ok ? 'ok' : 'bad');
+    o.innerHTML = r.ok ? `${icon('circle-check')} صفر شد: ${num(r.counts)} کیسه، ${num(r.incidents)} هشدار و ${num(r.files)} فایل پاک شد` : `${icon('circle-x')} انجام نشد`;
+    $('#rs-confirm').value = ''; $('#rs-go').disabled = true; lastSession = null; paintStorage(); pollSummary();
+  };
 }
 
 /* ---------- boot ---------- */

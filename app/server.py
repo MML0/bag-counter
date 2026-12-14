@@ -12,6 +12,9 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+for _s in (sys.stdout, sys.stderr):                 # Windows consoles default to a legacy code page
+    try: _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception: pass
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths  # noqa: E402
 paths.first_run()
@@ -20,6 +23,7 @@ import yaml  # noqa: E402
 from countdb import connect, hour_floor  # noqa: E402
 from engine import Engine, mask_url, probe  # noqa: E402
 from stats import summary  # noqa: E402
+import evidence, storage  # noqa: E402
 from version import __version__  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -30,7 +34,7 @@ ap.add_argument("--selftest", action="store_true", help="start, process frames, 
 ap.add_argument("--no-browser", action="store_true", help="don't open the dashboard in the browser at start")
 args = ap.parse_args()
 
-CFG = yaml.safe_load((R / "config/camera.yaml").read_text())
+CFG = yaml.safe_load((R / "config/camera.yaml").read_text(encoding="utf-8"))
 WEB = paths.RES / "app/web"
 SETTINGS = R / "data/settings.json"
 MAX_VIEWERS = 24
@@ -39,13 +43,16 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 
 def load_settings():
-    s = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
+    s = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
     s.setdefault("mode", "test")
     s.setdefault("video", "data/videos/192.168.1.124_005_IPC1849414207_S20261202080349_E20261202082202.mp4")
     s.setdefault("rtsp", "")
     s.setdefault("admin_password", f"{secrets.randbelow(10**6):06d}")
     s.setdefault("port", 8780)
     s.setdefault("lan", False)
+    s.setdefault("evidence_days", 30)               # anomaly thumbnails/clips older than this are deleted
+    s.setdefault("evidence_max_gb", 2)              # cap for the evidence folder
+    s.setdefault("min_free_gb", 2)                  # keep this much free on the disk (oldest evidence goes first)
     if not (R / s["video"]).exists():                 # packaged app / other machine: use any video in data/videos
         vids = sorted((R / "data/videos").glob("*.mp4"))
         if vids: s["video"] = str(vids[0].relative_to(R))
@@ -54,7 +61,7 @@ def load_settings():
 
 def save_settings(s):
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps(s, indent=1, ensure_ascii=False))
+    SETTINGS.write_text(json.dumps(s, indent=1, ensure_ascii=False), encoding="utf-8")
     SETTINGS.chmod(0o600)
 
 
@@ -92,7 +99,12 @@ def backfill_demo(db_path):
     print(f"[demo] backfilled {len(rows)} simulated bags up to now")
 
 
-S = load_settings(); save_settings(S)
+def apply_retention(s):
+    evidence.RETAIN_DAYS = float(s["evidence_days"]); evidence.MAX_BYTES = float(s["evidence_max_gb"]) * 1024 ** 3
+    evidence.MIN_FREE_BYTES = float(s["min_free_gb"]) * 1024 ** 3
+
+
+S = load_settings(); save_settings(S); apply_retention(S)
 if not (R / "data/counts_demo.db").exists():          # first run: create the simulated demo history
     import demo
     demo.build(R / "data/counts_demo.db")
@@ -138,7 +150,7 @@ class H(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p in ("/", "/index.html"):
             v = str(int(max(f.stat().st_mtime for f in WEB.glob("*.*"))))      # cache-busting version stamp
-            return self.send(200, (WEB / "index.html").read_text().replace("{{v}}", v).encode(), TYPES[".html"])
+            return self.send(200, (WEB / "index.html").read_text(encoding="utf-8").replace("{{v}}", v).encode(), TYPES[".html"])
         if p.startswith("/static/"):
             f = (WEB / p[len("/static/"):]).resolve()
             if WEB in f.parents and f.is_file() and f.suffix in TYPES:
@@ -148,7 +160,7 @@ class H(BaseHTTPRequestHandler):
             return self.stream()
         if p == "/api/live":
             st = dict(engine.state); st["today"] = today_total(engine.db_path()); st["now"] = time.time()
-            st["viewers"] = engine.viewers; st["version"] = __version__
+            st["viewers"] = engine.viewers; st["version"] = __version__; st["temp_home"] = paths.in_temp()
             return self.send(200, st)
         if p == "/api/summary":
             with _cache_lock:
@@ -181,6 +193,11 @@ class H(BaseHTTPRequestHandler):
             ip = lan_ip()
             return self.send(200, {"port": SERVER["port"], "lan": SERVER["lan"], "lan_ip": ip,
                                    "urls": [f"http://127.0.0.1:{SERVER['port']}"] + ([f"http://{ip}:{SERVER['port']}"] if SERVER["lan"] and ip else [])})
+        if p == "/api/admin/storage":
+            if not self.authed(): time.sleep(0.5); return self.send(401, {"error": "unauthorized"})
+            u = storage.usage(R, S["video"] if S["mode"] == "test" else None)
+            u["retention"] = {k: S[k] for k in ("evidence_days", "evidence_max_gb", "min_free_gb")}; u["mode"] = S["mode"]
+            return self.send(200, u)
         if p == "/api/admin/snapshot":
             jpg = engine.snapshot()
             return self.send(200, jpg, "image/jpeg") if jpg else self.send(503, {"error": "no_frame"})
@@ -216,6 +233,39 @@ class H(BaseHTTPRequestHandler):
             self.send(200, {"ok": True, "port": port, "lan": lan})
             threading.Timer(0.8, rebind, args=(port, lan)).start()   # move the web server; counting keeps running
             return
+        if p == "/api/admin/storage":
+            act = b.get("action")
+            try:
+                if act == "retention":
+                    vals = {"evidence_days": float(b["evidence_days"]), "evidence_max_gb": float(b["evidence_max_gb"]),
+                            "min_free_gb": float(b["min_free_gb"])}
+                    if not (1 <= vals["evidence_days"] <= 3650 and 0.1 <= vals["evidence_max_gb"] <= 10000 and 0 <= vals["min_free_gb"] <= 10000):
+                        raise ValueError
+                    S.update(vals); save_settings(S); apply_retention(S)
+                    threading.Thread(target=engine_cleanup, daemon=True).start()
+                    return self.send(200, {"ok": True})
+                if act in ("evidence", "incidents"):
+                    days = float(b.get("days"))
+                    if not 0 <= days <= 3650: raise ValueError
+                    r = storage.delete_old_evidence(R, days) if act == "evidence" else storage.delete_old_incidents(R, days)
+                    forget_open(); bust(); return self.send(200, {"ok": True, **r})
+                if act == "video":
+                    f = (R / str(b.get("path", ""))).resolve()
+                    if (R / "data/videos").resolve() not in f.parents or f.suffix.lower() != ".mp4" or not f.is_file():
+                        return self.send(400, {"ok": False, "message": "bad_video"})
+                    if S["mode"] == "test" and (R / S["video"]).resolve() == f:
+                        return self.send(409, {"ok": False, "message": "in_use"})
+                    size = f.stat().st_size; f.unlink(); return self.send(200, {"ok": True, "bytes": size})
+            except (KeyError, TypeError, ValueError):
+                return self.send(400, {"ok": False, "message": "bad_value"})
+            return self.send(400, {"ok": False, "message": "bad_action"})
+        if p == "/api/admin/reset":
+            kind = b.get("target")
+            if kind not in storage.DBS or b.get("confirm") != "RESET":
+                return self.send(400, {"ok": False, "message": "bad_confirm"})
+            r = storage.reset(R, kind); forget_open()
+            if engine.state.get("mode") == kind: engine.state.update(session_count=0, last_count=None)
+            bust(); return self.send(200, {"ok": True, **r})
         if p == "/api/admin/lane":
             act = b.get("action")
             if act not in ("lock", "unlock", "set", "relearn"):
@@ -286,6 +336,21 @@ class H(BaseHTTPRequestHandler):
         finally:
             engine.viewers -= 1
             self.close_connection = True
+
+
+def forget_open():
+    """After deleting anomaly rows: new anomalies must not be merged into a deleted record."""
+    ev = getattr(engine, "evidence", None)
+    if ev is not None: ev.open.clear()
+
+
+def engine_cleanup():
+    ev = getattr(engine, "evidence", None)
+    if ev is not None: ev.cleanup()
+
+
+def bust():
+    with _cache_lock: _cache["t"] = 0
 
 
 def lan_ip():
@@ -367,6 +432,9 @@ if __name__ == "__main__":
     print(f"Admin password: {S['admin_password']}   (stored in {SETTINGS})", flush=True)
     print(f"Source: {S['mode']} — {Path(S['video']).name if S['mode'] == 'test' else mask_url(S['rtsp'])}", flush=True)
     print(f"Data folder: {R}", flush=True)
+    if paths.in_temp():
+        print("WARNING: running from a temporary folder (inside a zip/rar?). Extract the BagCounter folder first, "
+              "or counts and settings will be lost.", flush=True)
     if args.selftest:
         selftest()
     if paths.FROZEN and not args.no_browser:          # double-clicked app: open the dashboard

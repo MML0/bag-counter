@@ -25,6 +25,16 @@ else:
     HOME = Path(os.environ.get("BAGCOUNTER_HOME", RES))
 
 
+def in_temp():
+    """True when the app runs from a temp folder, e.g. double-clicked inside a zip/rar without extracting:
+    everything it saves (counts, settings) would be lost when that folder is cleaned."""
+    import tempfile
+    try:
+        return FROZEN and Path(tempfile.gettempdir()).resolve() in HOME.resolve().parents
+    except Exception:
+        return False
+
+
 def first_run():
     """Create HOME/data and an editable HOME/config (copied from the bundled defaults)."""
     (HOME / "data/videos").mkdir(parents=True, exist_ok=True)

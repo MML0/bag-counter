@@ -145,24 +145,29 @@ class Engine(threading.Thread):
         if getattr(self, "src", None):
             self.src.close()
         path = str(self.R / value) if kind == "test" and not Path(value).is_absolute() else value
+        name = Path(value).name if kind == "test" else mask_url(value)
+        if kind == "test" and not Path(path).is_file():    # e.g. a fresh install: client footage is never shipped
+            self.src = None
+            self.state.update(status="error", error_code="no_video", mode=kind, source=name,
+                              error="no test video: put an .mp4 in data/videos or switch to the live camera")
+            return
         try:
             self.src = Source(kind, path)
         except Exception as e:  # bad file / URL: report it, keep running so the admin can fix it
             self.src = None
-            self.state.update(status="error", error=f"{type(e).__name__}: {e}", mode=kind,
-                              source=Path(value).name if kind == "test" else mask_url(value))
+            self.state.update(status="error", error=f"{type(e).__name__}: {e}", error_code=None, mode=kind, source=name)
             return
         self.model = YOLO(str(paths.resolve(self.cfg["model"])))    # fresh model = fresh tracker IDs
         self.device = paths.device(self.cfg.get("device", "auto")); self.state["device"] = str(self.device)
         self.db = connect(self.db_path(kind)); self.dblock = threading.Lock()
         self.evidence = Evidence(self.R, self.db, self.dblock)
         lf = self.lane_file(kind)
-        base = json.loads(lf.read_text()) if lf.exists() else None
+        base = json.loads(lf.read_text(encoding="utf-8")) if lf.exists() else None
         self.lc = LaneCounter(gate_x=self.cfg["gate_x"], baseline=base)
         self.scene = SceneMonitor(); self._lane_saved = bool(base); self._lane_save_t = time.time()
         self.roi = None; self.counted = set()
         self.state.update(mode=kind, source=Path(value).name if kind == "test" else mask_url(value),
-                          status="connecting", session_count=0, error=None, since=time.time(), lane=self.lc.snapshot())
+                          status="connecting", session_count=0, error=None, error_code=None, since=time.time(), lane=self.lc.snapshot())
 
     def lane_command(self, action, x=None):
         """Admin: lock / unlock / set / relearn the count line (applied on the engine thread)."""
@@ -285,7 +290,7 @@ class Engine(threading.Thread):
             if self.lc.base["learned"] and (not self._lane_saved or time.time() - self._lane_save_t > 600):
                 b = self.lc.base; d = {k: b.get(k) for k in ("entry", "exit", "seg", "speed", "yfit", "ystd", "learned", "break_zones")}
                 d["line"] = self.lc.base_line
-                self.lane_file().write_text(json.dumps(d))
+                self.lane_file().write_text(json.dumps(d), encoding="utf-8")
                 self._lane_saved, self._lane_save_t = True, time.time()
 
     def snapshot(self):
