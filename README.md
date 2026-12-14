@@ -94,14 +94,17 @@ latest anomalies), **گزارش‌ها** (60-day daily, 12 Jalali months, 5-week
 
 ## Desktop app (Windows .exe / macOS)
 
-- **Windows:** every push to `main` builds `BagCounter-windows.zip` on GitHub Actions
-  (`.github/workflows/build-windows.yml`) and smoke-tests the exe first (model + tracker + ffmpeg + web API).
-  Download it from the run's *Artifacts* (or from a release, for `v*` tags). Unzip, double-click
+- **Windows:** download `BagCounter-<version>-windows.zip` from the [Releases](https://github.com/MML0/bag-counter/releases) page.
+  Every push to `main` also builds it on GitHub Actions (`.github/workflows/build-windows.yml`, in the run's *Artifacts*)
+  and smoke-tests the exe first (model + tracker + ffmpeg + web API). Unzip, double-click
   `BagCounter.exe`: a console shows the address and admin password, and the dashboard opens in the browser.
   Data (settings, databases, evidence, `data/videos/` for test videos) lives next to the exe.
 - **macOS / local build:** `pip install pyinstaller` then `pyinstaller --noconfirm packaging/bagcounter.spec`
   → `dist/BagCounter/BagCounter`; data goes to `~/BagCounter` (override with `BAGCOUNTER_HOME`).
-- `--selftest` checks a build (used by CI); `--no-browser` skips opening the browser.
+- `--selftest` checks a build (used by CI); `--no-browser` skips opening the browser; `--version` prints the version.
+- **Versioning:** [semver](https://semver.org). The version lives in `app/version.py`. To release, bump it, add the notes
+  to `CHANGELOG.md`, commit, and push a matching tag (`git tag v1.0.1 && git push origin v1.0.1`). CI builds the exe,
+  checks that the tag matches the version, and publishes the release.
 - Processor: `device: auto` in `config/camera.yaml` uses an NVIDIA GPU if present, Apple GPU on Macs, else CPU.
   The Windows build uses CPU PyTorch (smaller download); for an NVIDIA GPU, build with a CUDA PyTorch.
 

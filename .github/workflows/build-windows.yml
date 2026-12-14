@@ -6,6 +6,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: write          # needed to publish the GitHub release on tags
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -20,6 +23,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r requirements.txt pyinstaller
+      - name: Read version (and check the tag matches app/version.py)
+        shell: pwsh
+        run: |
+          $v = python -c "import sys; sys.path.insert(0, 'app'); from version import __version__; print(__version__)"
+          "VERSION=$v" >> $env:GITHUB_ENV
+          if ("${{ github.ref }}".StartsWith("refs/tags/v") -and "${{ github.ref_name }}" -ne "v$v") {
+            throw "tag ${{ github.ref_name }} does not match app/version.py ($v)"
+          }
       - name: Build BagCounter.exe
         run: pyinstaller --noconfirm --distpath dist --workpath build packaging/bagcounter.spec
       - name: Smoke test the built exe (model + tracker + ffmpeg + web API)
@@ -28,16 +39,20 @@ jobs:
           $env:BAGCOUNTER_HOME = "$env:RUNNER_TEMP\bchome"
           .\dist\BagCounter\BagCounter.exe --port 8790 --selftest --no-browser
           if ($LASTEXITCODE -ne 0) { throw "selftest failed" }
+          $out = .\dist\BagCounter\BagCounter.exe --version
+          if ("$out" -notmatch [regex]::Escape($env:VERSION)) { throw "exe reports '$out', expected $env:VERSION" }
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path dist\BagCounter -DestinationPath BagCounter-windows.zip
+        run: Compress-Archive -Path dist\BagCounter -DestinationPath BagCounter-$env:VERSION-windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: BagCounter-windows
-          path: BagCounter-windows.zip
+          path: BagCounter-${{ env.VERSION }}-windows.zip
           retention-days: 30
       - name: Attach to release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: BagCounter-windows.zip
+          name: Bag Counter ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          files: BagCounter-${{ env.VERSION }}-windows.zip

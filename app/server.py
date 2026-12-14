@@ -20,8 +20,10 @@ import yaml  # noqa: E402
 from countdb import connect, hour_floor  # noqa: E402
 from engine import Engine, mask_url, probe  # noqa: E402
 from stats import summary  # noqa: E402
+from version import __version__  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("--version", action="version", version=f"BagCounter {__version__}")
 ap.add_argument("--port", type=int, help="override the port saved in data/settings.json (default 8780)")
 ap.add_argument("--lan", action="store_true", help="listen on the local network (phones/tablets) — overrides settings")
 ap.add_argument("--selftest", action="store_true", help="start, process frames, check the API, exit (used by the build)")
@@ -146,7 +148,7 @@ class H(BaseHTTPRequestHandler):
             return self.stream()
         if p == "/api/live":
             st = dict(engine.state); st["today"] = today_total(engine.db_path()); st["now"] = time.time()
-            st["viewers"] = engine.viewers
+            st["viewers"] = engine.viewers; st["version"] = __version__
             return self.send(200, st)
         if p == "/api/summary":
             with _cache_lock:
@@ -360,6 +362,7 @@ def selftest():
 if __name__ == "__main__":
     import os
     port = args.port or int(S.get("port", 8780)); lan = args.lan or bool(S.get("lan", False))
+    print(f"BagCounter {__version__}", flush=True)
     rebind(port, lan)
     print(f"Admin password: {S['admin_password']}   (stored in {SETTINGS})", flush=True)
     print(f"Source: {S['mode']} — {Path(S['video']).name if S['mode'] == 'test' else mask_url(S['rtsp'])}", flush=True)
