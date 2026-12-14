@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bag counter — Belt 1</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f3ef; --panel: #ffffff; --line: #e4e2dc; --grid: #efede8;
+  --text: #191919; --text-2: #66655f; --text-3: #8f8d86;
+  --series: #257de0; --series-hi: #1b64be; --series-part: #9dc8f7;
+  --ref: #191919;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --tip-bg: #191919; --tip-text: #f4f3ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #111111; --panel: #191919; --line: #2b2b2b; --grid: #232323;
+    --text: #efefef; --text-2: #9c9c9c; --text-3: #6f6f6f;
+    --series: #338ced; --series-hi: #84b9f3; --series-part: #1757ac; --ref: #efefef;
+    --tip-bg: #efefef; --tip-text: #191919;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --panel: #191919; --line: #2b2b2b; --grid: #232323;
+  --text: #efefef; --text-2: #9c9c9c; --text-3: #6f6f6f;
+  --series: #338ced; --series-hi: #84b9f3; --series-part: #1757ac; --ref: #efefef;
+  --tip-bg: #efefef; --tip-text: #191919;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif; }
+.num, table td.r, .axis { font-variant-numeric: tabular-nums; }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.brand { font-weight: 600; letter-spacing: -0.01em; }
+.brand span { color: var(--text-2); font-weight: 400; }
+.demo { border: 1px solid var(--text); padding: 2px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.top .spacer { flex: 1; }
+.status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.status[data-s="counting"] i { background: var(--good); box-shadow: 0 0 0 3px color-mix(in oklab, var(--good) 25%, transparent); }
+.status[data-s="no counts"] i { background: var(--warning); }
+.status b { color: var(--text); font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; font-size: 12px; background: none; color: var(--text-2); border: 0; padding: 4px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--panel); }
+
+/* layout */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; padding: 16px 24px 8px; max-width: 1640px; margin: 0 auto; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px 12px; min-width: 0; }
+.strip { grid-column: 1 / -1; display: grid; grid-template-columns: 1.6fr repeat(5, 1fr); padding: 0; }
+.hourly { grid-column: 1 / 9; }
+.anoms { grid-column: 9 / 13; grid-row: span 2; display: flex; flex-direction: column; min-height: 0; contain: size; }
+.daily { grid-column: 1 / 9; }
+.monthly { grid-column: 1 / 6; }
+.heat { grid-column: 6 / 13; }
+@media (max-width: 1100px) {
+  .hourly, .anoms, .daily, .monthly, .heat { grid-column: 1 / -1; grid-row: auto; }
+  .anoms { contain: none; height: 520px; }
+  .strip { grid-template-columns: repeat(3, 1fr); }
+  .strip .hero { grid-column: 1 / -1; }
+}
+
+/* stat strip */
+.tile { padding: 16px 18px; border-left: 1px solid var(--line); }
+.tile:first-child { border-left: 0; }
+.label { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-2); }
+.hero .value { font-size: 56px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; margin: 6px 0 4px; }
+.tile .value { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin: 8px 0 2px; }
+.sub { font-size: 12.5px; color: var(--text-2); }
+.delta b { color: var(--text); font-weight: 600; }
+.sevrow { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; font-size: 12.5px; color: var(--text-2); }
+.sevrow span { white-space: nowrap; }
+.sevrow span { display: inline-flex; align-items: center; gap: 5px; }
+
+/* panels */
+.ph { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+.ph h2 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -0.005em; }
+.ph .cap { font-size: 12px; color: var(--text-2); }
+.legend { margin-left: auto; display: flex; gap: 14px; font-size: 12px; color: var(--text-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 2px; background: var(--series); display: inline-block; }
+.sw.part { background: var(--series-part); }
+.sw.ref { height: 2px; width: 14px; border-radius: 0; background: var(--ref); }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.axis text { fill: var(--text-2); font-size: 11px; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--line); stroke-width: 1; }
+.bar { fill: var(--series); }
+.bar.part { fill: var(--series-part); }
+.bar.hi { fill: var(--series-hi); }
+.refmark { stroke: var(--ref); stroke-width: 2; }
+.refline { stroke: var(--ref); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
+.reflabel { fill: var(--text-2); font-size: 11px; }
+details { margin-top: 6px; font-size: 12px; color: var(--text-2); }
+details summary { cursor: pointer; width: max-content; }
+details table { border-collapse: collapse; margin-top: 6px; font-size: 12px; color: var(--text); }
+details td, details th { padding: 2px 12px 2px 0; text-align: left; border-bottom: 1px solid var(--grid); font-weight: 400; }
+details th { color: var(--text-2); }
+details td.r, details th.r { text-align: right; }
+.tblwrap { max-height: 220px; overflow: auto; }
+
+/* anomalies */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
+.chips button { font: inherit; font-size: 12px; color: var(--text-2); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+.chips button[aria-pressed="true"] { color: var(--panel); background: var(--text); border-color: var(--text); }
+.alist { list-style: none; margin: 0; padding: 0 4px 0 0; overflow: auto; flex: 1 1 0; min-height: 0; }
+.alist li { display: grid; grid-template-columns: 16px 1fr auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--grid); }
+.alist li:first-child { border-top: 0; }
+.alist .t { font-weight: 600; font-size: 13px; }
+.alist .when { font-size: 12px; color: var(--text-2); text-align: right; white-space: nowrap; }
+.alist .d { grid-column: 2 / 4; font-size: 12.5px; color: var(--text-2); }
+.alist .sev { font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); margin-left: 6px; font-weight: 600; }
+.alist .live { color: var(--text); }
+.empty { color: var(--text-2); font-size: 13px; padding: 12px 0; }
+
+footer { max-width: 1640px; margin: 0 auto; padding: 4px 24px 24px; font-size: 12px; color: var(--text-3); display: flex; gap: 18px; flex-wrap: wrap; }
+#tip { position: fixed; pointer-events: none; background: var(--tip-bg); color: var(--tip-text); font-size: 12px; line-height: 1.4; padding: 6px 9px; border-radius: 4px; opacity: 0; transition: opacity .08s; z-index: 10; white-space: nowrap; }
+#tip b { font-weight: 600; }
+.err { margin: 40px auto; max-width: 640px; padding: 16px; border: 1px solid var(--line); background: var(--panel); }
+@media (forced-colors: active) { .bar { fill: CanvasText; } .bar.part { fill: GrayText; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Bag counter <span>/ Belt 1 · camera channel 5</span></div>
+  <div id="demo" class="demo" hidden title="">Demo data · simulated history</div>
+  <div class="spacer"></div>
+  <div id="status" class="status" data-s="idle"><i></i><b>—</b><span id="lastc"></span></div>
+  <div class="status num" id="clock"></div>
+  <div class="seg" role="group" aria-label="Theme">
+    <button data-theme-set="auto" aria-pressed="true">Auto</button><button data-theme-set="light" aria-pressed="false">Light</button><button data-theme-set="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+
+<div id="app">
+<main class="grid">
+  <section class="panel strip" aria-label="Key figures">
+    <div class="tile hero">
+      <div class="label">Bags today</div>
+      <div class="value" id="k-today">—</div>
+      <div class="sub delta" id="k-today-d"></div>
+    </div>
+    <div class="tile"><div class="label">This hour</div><div class="value num" id="k-hour">—</div><div class="sub" id="k-hour-d"></div></div>
+    <div class="tile"><div class="label">Rate, last 15 min</div><div class="value num" id="k-rate">—</div><div class="sub" id="k-rate-d"></div></div>
+    <div class="tile"><div class="label">This month</div><div class="value num" id="k-month">—</div><div class="sub delta" id="k-month-d"></div></div>
+    <div class="tile"><div class="label">Typical day</div><div class="value num" id="k-typ">—</div><div class="sub">median, last 28 days</div></div>
+    <div class="tile"><div class="label">Anomalies, 7 days</div><div class="value num" id="k-anom">—</div><div class="sevrow" id="k-anom-d"></div></div>
+  </section>
+
+  <section class="panel hourly">
+    <div class="ph"><h2>Hourly passes — today</h2><span class="cap">bags crossing the count line per hour</span>
+      <div class="legend"><span><i class="sw"></i>Today</span><span><i class="sw part"></i>Current hour</span><span><i class="sw ref"></i>Typical (median, 28 days)</span></div></div>
+    <div class="chart" id="c-hourly"></div>
+    <details><summary>Table</summary><div class="tblwrap" id="t-hourly"></div></details>
+  </section>
+
+  <aside class="panel anoms">
+    <div class="ph"><h2>Anomalies</h2><span class="cap" id="a-cap">last 30 days</span></div>
+    <div class="chips" id="chips"></div>
+    <ul class="alist" id="alist"></ul>
+  </aside>
+
+  <section class="panel daily">
+    <div class="ph"><h2>Daily passes — last 60 days</h2><span class="cap">marker below a bar = worst anomaly that day</span>
+      <div class="legend"><span><i class="sw"></i>Bags per day</span><span><i class="sw part"></i>Today, so far</span><span><i class="sw ref"></i>Typical day</span></div></div>
+    <div class="chart" id="c-daily"></div>
+    <details><summary>Table</summary><div class="tblwrap" id="t-daily"></div></details>
+  </section>
+
+  <section class="panel monthly">
+    <div class="ph"><h2>Monthly passes — last 12 months</h2></div>
+    <div class="chart" id="c-monthly"></div>
+    <details><summary>Table</summary><div class="tblwrap" id="t-monthly"></div></details>
+  </section>
+
+  <section class="panel heat">
+    <div class="ph"><h2>Passes by hour — last 5 weeks</h2><span class="cap">darker = more bags in that hour</span></div>
+    <div class="chart" id="c-heat"></div>
+  </section>
+</main>
+<footer><span id="f-src"></span><span id="f-note"></span><span id="f-upd"></span></footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = new Intl.NumberFormat("en-US");
+const f1 = (v) => v.toLocaleString("en-US", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const SEV = { critical: 3, serious: 2, warning: 1 };
+const KIND = { stoppage: "Stoppage", low_throughput: "Throughput", no_production: "No production", stream_offline: "Camera", jam: "Jam" };
+let D = null, filter = "all";
+
+/* ---------- theme ---------- */
+function setTheme(t) {
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = t;
+  document.querySelectorAll("[data-theme-set]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeSet === t));
+  localStorage.setItem("theme", t); if (D) render();
+}
+document.querySelectorAll("[data-theme-set]").forEach(b => b.onclick = () => setTheme(b.dataset.themeSet));
+setTheme(localStorage.getItem("theme") || "auto");
+
+/* ---------- helpers ---------- */
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function niceStep(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1e-9)))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function short(v) { return v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + "M" : v >= 1e4 ? Math.round(v / 1e3) + "k" : v >= 1e3 ? (v / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : String(Math.round(v)); }
+function sevIcon(sev, size = 10) {
+  const c = `var(--${sev})`, s = size, h = s / 2;
+  if (sev === "critical") return `<svg width="${s}" height="${s}" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0 L10 5 L5 10 L0 5Z" fill="${c}"/></svg>`;
+  if (sev === "serious") return `<svg width="${s}" height="${s}" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 0.5 L9.8 9.5 L0.2 9.5Z" fill="${c}"/></svg>`;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.2" fill="${c}"/></svg>`;
+}
+function sevShape(g, sev, x, y, s = 9) {
+  const c = `var(--${sev})`, h = s / 2;
+  if (sev === "critical") return el("path", { d: `M${x} ${y - h} L${x + h} ${y} L${x} ${y + h} L${x - h} ${y}Z`, fill: c }, g);
+  if (sev === "serious") return el("path", { d: `M${x} ${y - h} L${x + h} ${y + h * .85} L${x - h} ${y + h * .85}Z`, fill: c }, g);
+  return el("circle", { cx: x, cy: y, r: h * .9, fill: c }, g);
+}
+const tip = $("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.opacity = 1; const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY - r.height - 10; if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14; if (y < 8) y = e.clientY + 16;
+  tip.style.left = x + "px"; tip.style.top = y + "px"; }
+const hideTip = () => tip.style.opacity = 0;
+const dayFmt = (iso, o) => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", o);
+function roundTopBar(x, y, w, h, r = 4) { r = Math.min(r, w / 2, h); return `M${x} ${y + h} V${y + r} Q${x} ${y} ${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h} Z`; }
+
+/* ---------- generic bar chart ---------- */
+function bars(host, o) {
+  host.innerHTML = ""; const W = host.clientWidth, H = o.height || 220;
+  const m = { l: 44, r: 8, t: o.top || 14, b: o.markers ? 40 : 24 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b, n = o.values.length, band = iw / n;
+  const bw = Math.max(2, Math.min(band - 2, band * (o.fill || 0.72)));
+  const top = Math.max(1, ...o.values.filter(v => v != null), ...(o.ref || [0]), o.refLine || 0) * 1.04;
+  const step = niceStep(top / 4), nt = Math.ceil(top / step), vmax = step * nt;
+  const y = (v) => m.t + ih - (v / vmax) * ih;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": o.aria }, host);
+  const ax = el("g", { class: "axis" }, svg);
+  for (let i = 0; i <= nt; i++) { const v = step * i, yy = y(v);
+    if (i) el("line", { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: "gridline" }, svg);
+    el("text", { x: m.l - 8, y: yy + 4, "text-anchor": "end" }, ax).textContent = short(v); }
+  el("line", { x1: m.l, x2: W - m.r, y1: y(0), y2: y(0), class: "baseline" }, svg);
+  if (o.refLine) { const yy = y(o.refLine);
+    el("line", { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: "refline" }, svg);
+    const t = el("text", { x: W - m.r, y: yy - 5, "text-anchor": "end", class: "reflabel" }, svg); t.textContent = o.refLabel; }
+  const gb = el("g", {}, svg), gr = el("g", {}, svg), gm = el("g", {}, svg), gh = el("g", {}, svg);
+  o.values.forEach((v, i) => {
+    const x = m.l + i * band + (band - bw) / 2;
+    if (v != null && v > 0) el("path", { d: roundTopBar(x, y(v), bw, y(0) - y(v)), class: "bar" + (o.partial && o.partial(i) ? " part" : ""), "data-i": i }, gb);
+    if (o.ref && o.ref[i] > 0) el("line", { x1: x - 1, x2: x + bw + 1, y1: y(o.ref[i]), y2: y(o.ref[i]), class: "refmark" }, gr);
+    if (o.markers && o.markers(i)) sevShape(gm, o.markers(i), x + bw / 2, H - m.b + 26);
+    if (o.label(i) != null) { const t = el("text", { x: x + bw / 2, y: H - m.b + 14, "text-anchor": "middle" }, ax); t.textContent = o.label(i); }
+    const hit = el("rect", { x: m.l + i * band, y: m.t, width: band, height: ih + (o.markers ? 34 : 0), fill: "transparent" }, gh);
+    hit.addEventListener("mousemove", (e) => { gb.querySelectorAll(".hi").forEach(b => b.classList.remove("hi"));
+      const b = gb.querySelector(`[data-i="${i}"]`); if (b && !b.classList.contains("part")) b.classList.add("hi"); showTip(e, o.tip(i)); });
+    hit.addEventListener("mouseleave", () => { gb.querySelectorAll(".hi").forEach(b => b.classList.remove("hi")); hideTip(); });
+  });
+}
+
+function table(host, head, rows) {
+  host.innerHTML = `<table><thead><tr>${head.map((h, i) => `<th class="${i ? "r" : ""}">${h}</th>`).join("")}</tr></thead><tbody>` +
+    rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "r" : ""}">${c}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+}
+
+/* ---------- render ---------- */
+function render() {
+  if (D.error) { $("app").innerHTML = `<div class="err"><b>Dashboard can’t load data.</b><br>${D.error}</div>`; return; }
+  const now = new Date(D.now * 1000), hhmm = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  $("demo").hidden = !D.demo; $("demo").title = D.note;
+  const st = $("status"); st.dataset.s = D.status; st.querySelector("b").textContent = D.status[0].toUpperCase() + D.status.slice(1);
+  $("lastc").textContent = D.last_count ? "· last bag " + new Date(D.last_count * 1000).toLocaleTimeString("en-GB") : "";
+  $("clock").textContent = now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " " + hhmm;
+
+  // key figures
+  const pct = (a, b) => b ? (100 * (a - b) / b) : 0, arrow = (p) => (p >= 0 ? "▲ " : "▼ ") + Math.abs(p).toFixed(1) + "%";
+  $("k-today").textContent = fmt.format(D.today);
+  $("k-today-d").innerHTML = `<b>${arrow(pct(D.today, D.yday_same))}</b> vs yesterday at ${hhmm} (${fmt.format(D.yday_same)})`;
+  const mins = now.getMinutes() || 1;
+  $("k-hour").textContent = fmt.format(D.this_hour);
+  $("k-hour-d").textContent = `${String(D.current_hour).padStart(2, "0")}:00–now · typical full hour ${fmt.format(Math.round(D.typical_h[D.current_hour]))}`;
+  $("k-rate").innerHTML = `${f1(D.rate15)}<span class="sub"> /min</span>`;
+  $("k-rate-d").textContent = `typical this hour ${f1(D.typical_h[D.current_hour] / 60)} /min`;
+  $("k-month").textContent = fmt.format(D.month);
+  $("k-month-d").innerHTML = `<b>${arrow(pct(D.month, D.prev_month_same))}</b> vs same point last month`;
+  $("k-typ").textContent = fmt.format(Math.round(D.typical_day));
+  const aw = D.anom_week; $("k-anom").textContent = aw.critical + aw.serious + aw.warning;
+  $("k-anom-d").innerHTML = ["critical", "serious", "warning"].map(s => `<span>${sevIcon(s)} ${aw[s]} ${s}</span>`).join("");
+
+  // hourly
+  const ch = D.current_hour, hl = (h) => String(h).padStart(2, "0");
+  bars($("c-hourly"), { values: D.hours_today.map((v, h) => h > ch ? null : v), ref: D.typical_h, partial: (h) => h === ch,
+    markers: (h) => D.hour_marks[h], height: 230, aria: "Bags per hour today with typical hour",
+    label: (h) => h % 3 === 0 ? hl(h) : null,
+    tip: (h) => `<b>${hl(h)}:00–${hl(h + 1)}:00</b><br>${h > ch ? "—" : fmt.format(D.hours_today[h]) + " bags" + (h === ch ? " (in progress)" : "")}<br>typical ${fmt.format(Math.round(D.typical_h[h]))}${D.hour_marks[h] ? "<br>anomaly: " + D.hour_marks[h] : ""}` });
+  table($("t-hourly"), ["Hour", "Today", "Typical"], D.hours_today.map((v, h) => [`${hl(h)}:00`, h > ch ? "—" : fmt.format(v), fmt.format(Math.round(D.typical_h[h]))]));
+
+  // daily
+  const perDay = {}; D.anomalies.forEach(a => { const k = new Date(a.ts * 1000).toLocaleDateString("sv"); perDay[k] = (perDay[k] || 0) + 1; });
+  const last = D.daily.length - 1;
+  bars($("c-daily"), { values: D.daily.map(d => d.n), partial: (i) => i === last, refLine: D.typical_day, refLabel: `typical ${fmt.format(Math.round(D.typical_day))}`,
+    markers: (i) => D.day_worst[D.daily[i].date], height: 230, fill: 0.7, aria: "Bags per day, last 60 days",
+    label: (i) => { const d = new Date(D.daily[i].date + "T12:00:00"); return d.getDay() === 1 ? dayFmt(D.daily[i].date, { day: "numeric", month: "short" }) : null; },
+    tip: (i) => { const d = D.daily[i]; const w = D.day_worst[d.date];
+      return `<b>${dayFmt(d.date, { weekday: "short", day: "numeric", month: "short" })}</b><br>${fmt.format(d.n)} bags${i === last ? " so far" : ""}` +
+        (perDay[d.date] ? `<br>${perDay[d.date]} anomal${perDay[d.date] > 1 ? "ies" : "y"} (worst: ${w})` : ""); } });
+  table($("t-daily"), ["Date", "Bags", "Anomalies"], D.daily.slice().reverse().map(d => [dayFmt(d.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" }), fmt.format(d.n), perDay[d.date] || ""]));
+
+  // monthly
+  const mlab = (s, o) => new Date(s + "-15T12:00:00").toLocaleDateString("en-GB", o);
+  bars($("c-monthly"), { values: D.monthly.map(m => m.n), partial: (i) => D.monthly[i].partial, height: 210, fill: 0.62, aria: "Bags per month, last 12 months",
+    label: (i) => mlab(D.monthly[i].month, { month: "short" }),
+    tip: (i) => `<b>${mlab(D.monthly[i].month, { month: "long", year: "numeric" })}</b><br>${fmt.format(D.monthly[i].n)} bags${D.monthly[i].partial ? " (month to date)" : ""}` });
+  table($("t-monthly"), ["Month", "Bags"], D.monthly.slice().reverse().map(m => [mlab(m.month, { month: "long", year: "numeric" }) + (m.partial ? " (to date)" : ""), fmt.format(m.n)]));
+
+  heatmap(); anomalies();
+  $("f-src").textContent = "Source: " + D.db; $("f-note").textContent = D.demo ? D.note : "";
+  $("f-upd").textContent = "Updated " + now.toLocaleTimeString("en-GB") + " · refreshes every 5 s";
+}
+
+function heatmap() {
+  const host = $("c-heat"); host.innerHTML = ""; const W = host.clientWidth, rows = D.heat.length;
+  const m = { l: 74, r: 4, t: 18, b: 4 }, cw = (W - m.l - m.r) / 24, chh = Math.max(5, Math.min(9, cw * 0.45)), H = m.t + rows * chh + m.b;
+  const vmax = Math.max(1, ...D.heat.flatMap(r => r.h));
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Bags per hour for each of the last 35 days" }, host);
+  const ax = el("g", { class: "axis" }, svg);
+  for (let h = 0; h < 24; h += 3) el("text", { x: m.l + h * cw + cw / 2, y: 11, "text-anchor": "middle" }, ax).textContent = String(h).padStart(2, "0");
+  D.heat.forEach((r, ri) => {
+    const yy = m.t + ri * chh, d = new Date(r.date + "T12:00:00");
+    if (d.getDay() === 1 || ri === rows - 1) el("text", { x: m.l - 8, y: yy + chh - 1, "text-anchor": "end" }, ax).textContent =
+      ri === rows - 1 ? "Today" : dayFmt(r.date, { weekday: "short", day: "numeric", month: "short" });
+    r.h.forEach((v, h) => {
+      const p = v / vmax, fill = v ? `color-mix(in oklab, var(--series) ${Math.round(12 + 88 * p)}%, var(--panel))` : "var(--grid)";
+      const c = el("rect", { x: m.l + h * cw + 1, y: yy + 1, width: cw - 2, height: chh - 2, rx: 1.5, fill }, svg);
+      c.addEventListener("mousemove", (e) => showTip(e, `<b>${dayFmt(r.date, { weekday: "short", day: "numeric", month: "short" })}, ${String(h).padStart(2, "0")}:00</b><br>${fmt.format(v)} bags`));
+      c.addEventListener("mouseleave", hideTip);
+    });
+  });
+}
+
+function anomalies() {
+  const kinds = ["all", ...Object.keys(KIND).filter(k => D.anomalies.some(a => a.kind === k))];
+  $("chips").innerHTML = kinds.map(k => `<button data-k="${k}" aria-pressed="${k === filter}">${k === "all" ? "All" : KIND[k]} ${k === "all" ? D.anomalies.length : D.anomalies.filter(a => a.kind === k).length}</button>`).join("");
+  $("chips").querySelectorAll("button").forEach(b => b.onclick = () => { filter = b.dataset.k; anomalies(); });
+  const list = D.anomalies.filter(a => filter === "all" || a.kind === filter);
+  $("a-cap").textContent = `last 30 days · ${D.anom_total_30d} total`;
+  $("alist").innerHTML = list.length ? list.map(a => {
+    const s = new Date(a.ts * 1000), dur = Math.round((a.end - a.ts) / 60);
+    const when = s.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " " + s.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    return `<li><span title="${a.severity}">${sevIcon(a.severity, 11)}</span><span class="t">${a.title}<span class="sev">${a.severity}</span>${a.ongoing ? ' <span class="sev live">· ongoing</span>' : ""}</span>
+      <span class="when num">${when}${a.kind !== "no_production" && dur ? " · " + (dur >= 60 ? (dur / 60).toFixed(1) + " h" : dur + " min") : ""}</span><span class="d">${a.detail}</span></li>`;
+  }).join("") : `<li class="empty">No anomalies in this period.</li>`;
+}
+
+/* ---------- data loop ---------- */
+async function load() {
+  try { D = await (await fetch("/api/summary")).json(); render(); }
+  catch (e) { $("f-upd").textContent = "Connection lost — retrying…"; }
+}
+load(); setInterval(load, 5000);
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => D && render(), 120); });
+</script>
+</body>
+</html>

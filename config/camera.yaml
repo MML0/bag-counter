@@ -1,0 +1,35 @@
+# Live bag counter settings — used by app/live_count.py
+#
+# SOURCE: what to read. Any of:
+#   - a video file           data/videos/192.168.1.124_005_IPC1849414207_S20261202080349_E20261202082202.mp4
+#   - the camera's RTSP URL  rtsp://USER:PASSWORD@192.168.1.124:554/<path for channel 5, main stream>
+#   - a webcam index         0
+# Tip: keep the password out of this file — leave `source` as is and run with
+#   RTSP_URL="rtsp://user:pass@192.168.1.124:554/..." .venv/bin/python app/live_count.py
+# (RTSP_URL, if set, overrides `source`).
+#
+# The exact RTSP path depends on the NVR / camera brand. Common patterns for channel 5:
+#   Hikvision : rtsp://user:pass@192.168.1.124:554/Streaming/Channels/501      (501 = ch5 main, 502 = sub)
+#   Dahua     : rtsp://user:pass@192.168.1.124:554/cam/realmonitor?channel=5&subtype=0
+#   XMEye/Generic: rtsp://192.168.1.124:554/user=USER&password=PASS&channel=5&stream=0.sdp
+# Use the MAIN stream (full 1920x1080): the model was trained on full-resolution crops.
+# Test the URL first with:  ffplay -rtsp_transport tcp "rtsp://..."
+source: data/videos/192.168.1.124_005_IPC1849414207_S20261202080349_E20261202082202.mp4
+
+model: models/kise_crop_v2.pt
+tracker: config/bytetrack_long.yaml
+imgsz: 640
+conf: 0.1          # low on purpose: weak detections only extend existing tracks (new IDs need 0.45)
+device: auto       # auto = NVIDIA GPU if present, Apple GPU (mps) on Macs, else CPU; or set cpu / 0 / mps
+
+# Geometry, in 1920x1080 camera pixels (scaled automatically if the stream is another size).
+roi: [448, 340, 1088, 700]     # belt crop the model was trained on (x1, y1, x2, y2)
+gate_x: 330                    # count line, x inside the crop; bags travel left -> right
+gate_y: [145, 250]             # count line top / bottom inside the crop
+
+# Count log read by the dashboard (app/dashboard.py)
+db: data/counts.db
+
+# Window / output
+window_size: [1280, 720]
+start_zoomed: true             # f toggles zoomed belt / full camera frame

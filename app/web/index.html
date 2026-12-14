@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f8fafc">
+<title>شمارش کیسه · خط ۱</title>
+<link rel="preload" href="/static/fonts/Vazirmatn-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css?v={{v}}">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="logo"><span class="logo-mark" data-icon="package"></span><div><b>شمارش کیسه</b><small>خط ۱ · دوربین ۵</small></div></div>
+    <nav class="side-nav" id="side-nav"></nav>
+    <div class="side-foot" id="side-source"></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="logo logo-compact"><span class="logo-mark" data-icon="package"></span><b>شمارش کیسه</b></div>
+      <div class="titles"><h1 id="page-title">نمای کلی</h1><span id="page-sub" class="mute"></span></div>
+      <div class="top-tools">
+        <span id="mode-badge" class="badge"></span>
+        <span id="clock" class="clock mute"></span>
+      </div>
+    </header>
+
+    <main id="view" class="view"></main>
+  </div>
+
+  <nav class="tabbar" id="tabbar"></nav>
+</div>
+<div id="tip" class="tip" role="tooltip"></div>
+<script type="module" src="/static/app.js?v={{v}}"></script>
+</body>
+</html>

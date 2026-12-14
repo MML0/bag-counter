@@ -1,0 +1,10 @@
+# Bag counter dashboard / tools. For a CPU-only PyTorch (smaller), install torch + torchvision first from
+#   https://download.pytorch.org/whl/cpu
+ultralytics>=8.4
+torch
+torchvision
+opencv-python
+numpy
+pyyaml
+lap
+imageio-ffmpeg

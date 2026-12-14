@@ -1,0 +1,8 @@
+# ByteTrack tuned for the bag belt: IDs survive ~8 s of missed detections (night-mode flash, occlusion)
+tracker_type: bytetrack
+track_high_thresh: 0.3   # first-stage matches
+track_low_thresh: 0.1    # second stage: weak detections can keep an existing ID alive
+new_track_thresh: 0.45   # only start a new ID on a confident detection
+track_buffer: 150        # frames a lost track is kept (~8 s at this camera's ~18 fps)
+match_thresh: 0.9        # lenient association (IoU > ~0.1) for slow-moving bags
+fuse_score: True

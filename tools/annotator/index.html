@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kise Annotator</title>
+<style>
+  :root { --bg:#16181d; --panel:#1f2229; --line:#2e323b; --text:#e6e8ec; --dim:#9aa1ad;
+          --label:#22c55e; --sel:#facc15; --crop:#38bdf8; --full:#c084fc; --mask:#9ca3af; --bad:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.4 -apple-system,system-ui,sans-serif; background:var(--bg); color:var(--text);
+         display:grid; grid-template-columns:300px 1fr; grid-template-rows:auto 1fr auto; height:100vh; }
+  header { grid-column:1/3; display:flex; gap:6px; align-items:center; padding:6px 10px; background:var(--panel);
+           border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header .grp { display:flex; gap:4px; align-items:center; padding-right:8px; border-right:1px solid var(--line); }
+  button { background:#2a2e37; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 9px;
+           cursor:pointer; font:inherit; }
+  button:hover { background:#343944; }
+  button.on { background:#3b4252; border-color:var(--sel); color:var(--sel); }
+  button kbd { color:var(--dim); font-size:11px; margin-left:3px; }
+  label.tg { display:flex; gap:4px; align-items:center; color:var(--dim); }
+  aside { background:var(--panel); border-right:1px solid var(--line); overflow:auto; }
+  .cats { display:flex; flex-wrap:wrap; gap:4px; padding:8px; position:sticky; top:0; background:var(--panel);
+          border-bottom:1px solid var(--line); }
+  .cats button { padding:2px 7px; font-size:12px; }
+  .item { padding:7px 10px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item:hover { background:#272b33; }
+  .item.cur { background:#30353f; border-left:3px solid var(--sel); }
+  .item .n { font-family:ui-monospace,monospace; font-size:11.5px; }
+  .item .r { color:var(--dim); font-size:11.5px; }
+  .tag { display:inline-block; font-size:10.5px; padding:0 5px; border-radius:4px; margin-right:4px; background:#3a3f4a; }
+  .tag.rev { background:#14532d; color:#86efac; } .tag.pre { background:#78350f; color:#fcd34d; }
+  .tag.exc { background:#7f1d1d; color:#fca5a5; }
+  main { position:relative; overflow:hidden; background:#0c0d10; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; }
+  footer { grid-column:1/3; padding:5px 10px; background:var(--panel); border-top:1px solid var(--line);
+           color:var(--dim); display:flex; gap:16px; flex-wrap:wrap; }
+  footer b { color:var(--text); font-weight:600; }
+  #toast { position:absolute; right:12px; top:12px; background:#111827ee; border:1px solid var(--line);
+           padding:6px 10px; border-radius:6px; display:none; }
+  #help { position:absolute; left:12px; bottom:12px; background:#111827ee; border:1px solid var(--line);
+          padding:10px 12px; border-radius:8px; display:none; line-height:1.7; max-width:520px; }
+  #help kbd { background:#2a2e37; border:1px solid var(--line); border-radius:4px; padding:0 5px; font-size:11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="grp">
+    <button data-tool="select" title="Select / move / resize (V)">Select<kbd>V</kbd></button>
+    <button data-tool="box" title="Draw a new box (B)">Box<kbd>B</kbd></button>
+    <button data-tool="mask" title="Mask out an object (X) – drag a rectangle">Mask<kbd>X</kbd></button>
+  </div>
+  <div class="grp">
+    <button id="snap" title="Snap selected box to matching model box (M); Shift+M = all">Snap to model<kbd>M</kbd></button>
+    <button id="accept" title="Add selected model box as a label (A); Shift+A = add all unmatched model boxes">Accept model<kbd>A</kbd></button>
+    <button id="del" title="Delete selected (Del / Backspace)">Delete<kbd>Del</kbd></button>
+    <button id="undo" title="Undo (Cmd/Ctrl+Z)">Undo<kbd>⌘Z</kbd></button>
+  </div>
+  <div class="grp">
+    <label class="tg"><input type="checkbox" id="showCrop" checked>crop model</label>
+    <label class="tg"><input type="checkbox" id="showFull">full model</label>
+    <label class="tg">min conf <input type="range" id="conf" min="0.1" max="0.9" step="0.05" value="0.25" style="width:80px"><span id="confv">0.25</span></label>
+  </div>
+  <div class="grp">
+    <button id="fitBelt" title="Zoom to belt (1)">Belt<kbd>1</kbd></button>
+    <button id="fitAll" title="Show whole frame (0)">Full<kbd>0</kbd></button>
+  </div>
+  <div class="grp" style="border:none">
+    <button id="prev">◀ Prev<kbd>P</kbd></button>
+    <button id="review" title="Mark reviewed, save and go to next (Enter)">✔ Reviewed &amp; next<kbd>⏎</kbd></button>
+    <button id="next">Next ▶<kbd>N</kbd></button>
+    <button id="exclude" title="Exclude this image from training (E)">Exclude<kbd>E</kbd></button>
+    <button id="helpBtn">?</button>
+  </div>
+</header>
+<aside><div class="cats" id="cats"></div><div id="list"></div></aside>
+<main id="stage"><canvas id="cv"></canvas><div id="toast"></div>
+  <div id="help">
+    <b>Tools</b> — <kbd>V</kbd> select/move/resize · <kbd>B</kbd> draw box · <kbd>X</kbd> mask (drag a rectangle over a
+    half bag / anything to hide; it is filled grey in training and labels under it are removed)<br>
+    <b>Edit</b> — arrows move selected 1px (<kbd>Shift</kbd> 5px) · <kbd>Alt</kbd>+arrows resize ·
+    <kbd>M</kbd> snap selected label to model box · <kbd>Shift+M</kbd> snap all · <kbd>A</kbd> accept selected model box ·
+    <kbd>Shift+A</kbd> accept all unmatched model boxes · <kbd>Del</kbd> delete · <kbd>⌘Z</kbd> undo<br>
+    <b>View</b> — scroll to zoom · drag with <kbd>Space</kbd> held or right mouse to pan · <kbd>1</kbd> belt · <kbd>0</kbd> full ·
+    <kbd>C</kbd>/<kbd>F</kbd> toggle crop / full model overlay · <kbd>H</kbd> hide all overlays<br>
+    <b>Navigate</b> — <kbd>Enter</kbd> mark reviewed + next · <kbd>N</kbd>/<kbd>P</kbd> next/prev (auto-saves) ·
+    <kbd>S</kbd> save · <kbd>E</kbd> exclude image<br>
+    <span style="color:var(--dim)">Green = your labels · blue dashed = crop model · purple dashed = full model ·
+    grey = mask · yellow = selected</span>
+  </div>
+</main>
+<footer><span id="fName"></span><span id="fReason"></span><span id="fCounts"></span><span id="fSel"></span><span id="fProg"></span></footer>
+
+<script>
+const W = 1920, H = 1080, ZONE = [500, 390, 1010, 640], ROI = [288, 270, 1248, 810];
+const CATS = { all_q:"Queue", missed:"Missed", extra:"Extra", offset:"Offset", low_conf:"Low score", partial:"Half bag?",
+               off_belt:"Off belt", disagree:"Disagree", all:"All images" };
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let items = [], status = {}, cat = "all_q", cur = -1, img = new Image();
+let S = null;                    // {stem, labels:[[x1,y1,x2,y2,c]], masks:[[x1,y1,x2,y2]], preds, excluded}
+let undoStack = [], dirty = false, tool = "select", sel = null; // sel = {kind:'label'|'mask'|'pred', i, src}
+let view = { s: 1, x: 0, y: 0 }, drag = null, spaceDown = false, hideOverlay = false;
+
+// ---------------- data ----------------
+async function loadList(keepStem) {
+  const r = await (await fetch("/api/list")).json();
+  items = r.items; status = r.status; renderCats(); renderList();
+  if (keepStem) cur = visible().findIndex(it => it.stem === keepStem);
+}
+function visible() {
+  if (cat === "all") { const seen = new Set(); return items.filter(i => !seen.has(i.stem) && seen.add(i.stem)); }
+  if (cat === "all_q") return items.filter(i => i.category !== "all");
+  return items.filter(i => i.category === cat);
+}
+function renderCats() {
+  const counts = {}; items.forEach(i => counts[i.category] = (counts[i.category] || 0) + 1);
+  counts.all_q = items.filter(i => i.category !== "all").length;
+  counts.all = new Set(items.map(i => i.stem)).size;
+  $("cats").innerHTML = Object.entries(CATS).filter(([k]) => counts[k])
+    .map(([k, v]) => `<button class="${k === cat ? "on" : ""}" data-cat="${k}">${v} ${counts[k]}</button>`).join("");
+}
+function tags(stem) {
+  const s = status[stem] || {};
+  return (s.reviewed ? '<span class="tag rev">reviewed</span>' : "") +
+         (s.prelabel ? '<span class="tag pre">model pre-label</span>' : "") +
+         (s.excluded ? '<span class="tag exc">excluded</span>' : "");
+}
+function renderList() {
+  const v = visible();
+  $("list").innerHTML = v.map((it, i) => `<div class="item ${i === cur ? "cur" : ""}" data-i="${i}">
+      <div class="n">${it.stem}</div>
+      <div class="r">${it.category !== "all" ? `<span class="tag">${CATS[it.category]}</span>` : ""}${tags(it.stem)}${it.reason}</div>
+    </div>`).join("");
+  const done = v.filter(it => (status[it.stem] || {}).reviewed).length;
+  $("fProg").innerHTML = `reviewed <b>${done}/${v.length}</b> in this list`;
+  const el = $("list").querySelector(".cur"); if (el) el.scrollIntoView({ block: "nearest" });
+}
+async function open(i) {
+  const v = visible(); if (i < 0 || i >= v.length) return;
+  if (dirty) await save(false);
+  cur = i; const it = v[i];
+  const d = await (await fetch(`/api/item/${it.stem}`)).json();
+  S = { stem: it.stem, labels: d.labels, masks: d.masks, preds: d.preds, excluded: !!d.status.excluded };
+  undoStack = []; dirty = false; sel = null;
+  await new Promise(res => { img.onload = res; img.src = `/img/${it.stem}.jpg`; });
+  $("fName").innerHTML = `<b>${it.stem}</b>`;
+  $("fReason").textContent = it.reason || "";
+  $("exclude").classList.toggle("on", S.excluded);
+  fit(ZONE, 2.2); renderList(); draw();
+}
+async function save(reviewed) {
+  if (!S) return;
+  const body = { labels: S.labels, masks: S.masks, excluded: S.excluded };
+  if (reviewed !== undefined && reviewed !== false) body.reviewed = true;
+  const r = await (await fetch(`/api/save/${S.stem}`, { method: "POST", body: JSON.stringify(body) })).json();
+  if (r.error) return toast("Save failed: " + r.error, true);
+  dirty = false;
+  status[S.stem] = Object.assign(status[S.stem] || {}, { prelabel: false },
+                                 body.reviewed ? { reviewed: true } : {}, { excluded: S.excluded });
+  toast(`Saved · ${r.boxes} boxes · ${r.masks} masks`); renderList();
+}
+
+// ---------------- geometry ----------------
+const iou = (a, b) => { const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])),
+  iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])), n = ix * iy;
+  return n / ((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - n + 1e-9); };
+const norm = b => [Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3]), ...b.slice(4)];
+const toImg = (px, py) => [(px - view.x) / view.s, (py - view.y) / view.s];
+function preds(src) {
+  if (!S) return []; const c = +$("conf").value;
+  return (S.preds[src] || []).map((p, i) => ({ b: p, i })).filter(o => o.b[4] >= c);
+}
+function bestPred(box) {
+  let best = null, bi = 0;
+  for (const o of preds("crop").concat($("showFull").checked ? preds("full") : [])) {
+    const v = iou(box, o.b); if (v > bi) { bi = v; best = o.b; }
+  }
+  return bi >= 0.3 ? best : null;
+}
+function fit(r, pad = 1) {
+  const cw = cv.clientWidth, ch = cv.clientHeight;
+  const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, rw = (r[2] - r[0]) * pad, rh = (r[3] - r[1]) * pad;
+  view.s = Math.min(cw / rw, ch / rh); view.x = cw / 2 - cx * view.s; view.y = ch / 2 - cy * view.s;
+}
+
+// ---------------- drawing ----------------
+function draw() {
+  const dpr = devicePixelRatio || 1;
+  cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!S) return;
+  ctx.save(); ctx.translate(view.x, view.y); ctx.scale(view.s, view.s);
+  ctx.imageSmoothingEnabled = view.s < 2; ctx.drawImage(img, 0, 0);
+  const lw = 1.6 / view.s;
+  // masks (what training will see)
+  S.masks.forEach((m, i) => {
+    ctx.fillStyle = "rgb(114,114,114)"; ctx.fillRect(m[0], m[1], m[2] - m[0], m[3] - m[1]);
+    ctx.strokeStyle = isSel("mask", i) ? "#facc15" : "#e5e7eb"; ctx.lineWidth = lw; ctx.setLineDash([6 / view.s, 4 / view.s]);
+    ctx.strokeRect(m[0], m[1], m[2] - m[0], m[3] - m[1]); ctx.setLineDash([]);
+    label(m[0], m[1], "mask", "#6b7280");
+  });
+  if (!hideOverlay) {
+    ctx.strokeStyle = "rgba(250,204,21,.25)"; ctx.lineWidth = lw; ctx.setLineDash([12 / view.s, 8 / view.s]);
+    ctx.strokeRect(ROI[0], ROI[1], ROI[2] - ROI[0], ROI[3] - ROI[1]); ctx.setLineDash([]);
+    for (const [src, col, show] of [["full", "#c084fc", $("showFull").checked], ["crop", "#38bdf8", $("showCrop").checked]]) {
+      if (!show) continue;
+      for (const o of preds(src)) {
+        const b = o.b, s = isSel("pred", o.i, src);
+        ctx.strokeStyle = s ? "#facc15" : col; ctx.lineWidth = s ? 2 * lw : lw;
+        ctx.setLineDash([5 / view.s, 3 / view.s]); ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); ctx.setLineDash([]);
+        label(b[0], b[3] + 13 / view.s, b[4].toFixed(2), col);
+      }
+    }
+  }
+  S.labels.forEach((b, i) => {
+    const s = isSel("label", i);
+    ctx.strokeStyle = s ? "#facc15" : "#22c55e"; ctx.lineWidth = s ? 2.2 * lw : 1.8 * lw;
+    ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    if (s) handles(b).forEach(h => { ctx.fillStyle = "#facc15"; const r = 4 / view.s; ctx.fillRect(h[0] - r, h[1] - r, 2 * r, 2 * r); });
+  });
+  if (drag && (drag.mode === "new" || drag.mode === "newmask")) {
+    const b = norm(drag.box); ctx.strokeStyle = drag.mode === "newmask" ? "#e5e7eb" : "#22c55e";
+    ctx.lineWidth = lw; ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    if (drag.mode === "newmask") { ctx.fillStyle = "rgba(114,114,114,.75)"; ctx.fillRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); }
+  }
+  ctx.restore(); footer();
+}
+function label(x, y, t, col) {
+  ctx.font = `${11 / view.s}px ui-monospace,monospace`; ctx.fillStyle = col; ctx.fillText(t, x, y - 3 / view.s);
+}
+const isSel = (k, i, src) => sel && sel.kind === k && sel.i === i && (k !== "pred" || sel.src === src);
+function handles(b) {
+  const mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
+  return [[b[0], b[1], "nw"], [mx, b[1], "n"], [b[2], b[1], "ne"], [b[2], my, "e"],
+          [b[2], b[3], "se"], [mx, b[3], "s"], [b[0], b[3], "sw"], [b[0], my, "w"]];
+}
+function footer() {
+  const c = +$("conf").value, np = (S.preds.crop || []).filter(p => p[4] >= c).length;
+  $("fCounts").innerHTML = `labels <b>${S.labels.length}</b> · masks <b>${S.masks.length}</b> · crop-model boxes <b>${np}</b>`;
+  let t = "";
+  if (sel && sel.kind === "label") {
+    const b = S.labels[sel.i], p = bestPred(b);
+    t = `selected ${Math.round(b[2] - b[0])}×${Math.round(b[3] - b[1])}px`;
+    if (p) {
+      const d = [0, 1, 2, 3].map(k => Math.round(b[k] - p[k]));
+      t += ` · vs model: left ${d[0]}, top ${d[1]}, right ${d[2]}, bottom ${d[3]} px (IoU ${iou(b, p).toFixed(2)}, conf ${p[4].toFixed(2)})`;
+    } else t += " · no matching model box";
+  } else if (sel && sel.kind === "pred") t = `model box conf ${S.preds[sel.src][sel.i][4].toFixed(2)} — press A to add as label`;
+  $("fSel").textContent = t;
+}
+
+// ---------------- editing ----------------
+function snapshot() { undoStack.push(JSON.stringify([S.labels, S.masks])); if (undoStack.length > 200) undoStack.shift(); dirty = true; }
+function undo() { if (!undoStack.length) return; [S.labels, S.masks] = JSON.parse(undoStack.pop()); sel = null; dirty = true; draw(); }
+function hit(x, y) {
+  const tol = 6 / view.s;
+  if (sel && sel.kind === "label") {
+    const h = handles(S.labels[sel.i]).find(h => Math.abs(h[0] - x) < tol && Math.abs(h[1] - y) < tol);
+    if (h) return { kind: "label", i: sel.i, handle: h[2] };
+  }
+  const inside = (b) => x >= b[0] - tol && x <= b[2] + tol && y >= b[1] - tol && y <= b[3] + tol;
+  const area = b => (b[2] - b[0]) * (b[3] - b[1]);
+  let best = null;
+  S.labels.forEach((b, i) => { if (inside(b) && (!best || area(b) < best.a)) best = { kind: "label", i, a: area(b) }; });
+  if (best) return best;
+  if (!hideOverlay) for (const [src, show] of [["crop", $("showCrop").checked], ["full", $("showFull").checked]]) {
+    if (!show) continue;
+    for (const o of preds(src)) if (inside(o.b) && (!best || area(o.b) < best.a)) best = { kind: "pred", i: o.i, src, a: area(o.b) };
+    if (best) return best;
+  }
+  S.masks.forEach((m, i) => { if (inside(m) && !best) best = { kind: "mask", i }; });
+  return best;
+}
+function applyMask(m) {
+  const before = S.labels.length;
+  S.labels = S.labels.filter(b => {
+    const ix = Math.max(0, Math.min(b[2], m[2]) - Math.max(b[0], m[0])), iy = Math.max(0, Math.min(b[3], m[3]) - Math.max(b[1], m[1]));
+    return ix * iy < 0.5 * (b[2] - b[0]) * (b[3] - b[1]);
+  });
+  if (S.labels.length < before) toast(`Mask removed ${before - S.labels.length} label(s) under it`);
+}
+function accept(o) {
+  const b = o.slice(0, 4).map(v => Math.round(v * 100) / 100);
+  if (S.labels.some(L => iou(L, b) > 0.7)) return false;
+  S.labels.push([...b, 0]); return true;
+}
+function snap(i) {
+  const p = bestPred(S.labels[i]); if (!p) return false;
+  S.labels[i] = [...p.slice(0, 4).map(v => Math.round(v * 100) / 100), S.labels[i][4]]; return true;
+}
+
+// ---------------- mouse ----------------
+cv.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("mousedown", e => {
+  if (!S) return;
+  const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, [x, y] = toImg(px, py);
+  if (e.button === 2 || e.button === 1 || spaceDown) { drag = { mode: "pan", px, py, vx: view.x, vy: view.y }; return; }
+  if (tool === "box" || tool === "mask") {
+    drag = { mode: tool === "box" ? "new" : "newmask", box: [x, y, x, y] }; return;
+  }
+  const h = hit(x, y); sel = h ? { kind: h.kind, i: h.i, src: h.src } : null;
+  if (h && h.kind === "label") {
+    snapshot(); drag = { mode: h.handle ? "resize" : "move", handle: h.handle, x, y, orig: S.labels[h.i].slice() };
+  } else if (h && h.kind === "mask") {
+    snapshot(); drag = { mode: "movemask", x, y, orig: S.masks[h.i].slice() };
+  }
+  draw();
+});
+window.addEventListener("mousemove", e => {
+  if (!drag) return;
+  const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, [x, y] = toImg(px, py);
+  if (drag.mode === "pan") { view.x = drag.vx + px - drag.px; view.y = drag.vy + py - drag.py; }
+  else if (drag.mode === "new" || drag.mode === "newmask") { drag.box[2] = x; drag.box[3] = y; }
+  else if (drag.mode === "move" || drag.mode === "movemask") {
+    const dx = x - drag.x, dy = y - drag.y, o = drag.orig;
+    const nb = [o[0] + dx, o[1] + dy, o[2] + dx, o[3] + dy, ...o.slice(4)];
+    if (drag.mode === "move") S.labels[sel.i] = nb; else S.masks[sel.i] = nb.slice(0, 4);
+  } else if (drag.mode === "resize") {
+    const b = drag.orig.slice(), hd = drag.handle;
+    if (hd.includes("w")) b[0] = x; if (hd.includes("e")) b[2] = x;
+    if (hd.includes("n")) b[1] = y; if (hd.includes("s")) b[3] = y;
+    S.labels[sel.i] = b;
+  }
+  draw();
+});
+window.addEventListener("mouseup", () => {
+  if (!drag) return;
+  if (drag.mode === "new" || drag.mode === "newmask") {
+    const b = norm(drag.box);
+    if (b[2] - b[0] > 3 && b[3] - b[1] > 3) {
+      snapshot();
+      if (drag.mode === "new") { S.labels.push([...b, 0]); sel = { kind: "label", i: S.labels.length - 1 }; }
+      else { S.masks.push(b); applyMask(b); sel = { kind: "mask", i: S.masks.length - 1 }; }
+    }
+  } else if (drag.mode === "resize" && sel && sel.kind === "label") S.labels[sel.i] = norm(S.labels[sel.i]);
+  drag = null; draw();
+});
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const [x, y] = toImg(px, py), k = Math.exp(-e.deltaY * 0.0015);
+  view.s = Math.max(0.2, Math.min(40, view.s * k)); view.x = px - x * view.s; view.y = py - y * view.s; draw();
+}, { passive: false });
+cv.addEventListener("dblclick", () => { if (sel && sel.kind === "pred") doAccept(false); });
+
+// ---------------- actions & keys ----------------
+function setTool(t) { tool = t; document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+  cv.style.cursor = t === "select" ? "default" : "crosshair"; }
+function doDelete() {
+  if (!sel) return; snapshot();
+  if (sel.kind === "label") S.labels.splice(sel.i, 1); else if (sel.kind === "mask") S.masks.splice(sel.i, 1); else return;
+  sel = null; draw();
+}
+function doSnap(all) {
+  snapshot(); let n = 0;
+  if (all) S.labels.forEach((_, i) => n += snap(i)); else if (sel && sel.kind === "label") n = +snap(sel.i);
+  if (!n) undoStack.pop(); toast(n ? `Snapped ${n} box(es) to model` : "No matching model box (IoU ≥ 0.3)"); draw();
+}
+function doAccept(all) {
+  snapshot(); let n = 0;
+  if (all) { for (const o of preds("crop")) if (!S.labels.some(L => iou(L, o.b) >= 0.3)) n += accept(o.b); }
+  else if (sel && sel.kind === "pred") { n = +accept(S.preds[sel.src][sel.i]); if (n) sel = { kind: "label", i: S.labels.length - 1 }; }
+  if (!n) undoStack.pop(); toast(n ? `Added ${n} label(s) from model` : "Nothing to add"); draw();
+}
+function nudge(dx, dy, resize) {
+  if (!sel || (sel.kind !== "label" && sel.kind !== "mask")) return;
+  snapshot(); const arr = sel.kind === "label" ? S.labels : S.masks, b = arr[sel.i];
+  if (resize) { b[2] += dx; b[3] += dy; arr[sel.i] = norm(b); } else { b[0] += dx; b[2] += dx; b[1] += dy; b[3] += dy; }
+  draw();
+}
+function toast(t, bad) { const el = $("toast"); el.textContent = t; el.style.display = "block"; el.style.color = bad ? "#fca5a5" : "";
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 1800); }
+
+document.querySelectorAll("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$("cats").onclick = e => { const c = e.target.dataset.cat; if (!c) return; cat = c; cur = -1; renderCats(); renderList(); open(0); };
+$("list").onclick = e => { const it = e.target.closest(".item"); if (it) open(+it.dataset.i); };
+$("snap").onclick = e => doSnap(e.shiftKey); $("accept").onclick = e => doAccept(e.shiftKey);
+$("del").onclick = doDelete; $("undo").onclick = undo;
+$("prev").onclick = () => open(cur - 1); $("next").onclick = () => open(cur + 1);
+$("review").onclick = async () => { await save(true); open(cur + 1); };
+$("exclude").onclick = () => { if (!S) return; S.excluded = !S.excluded; dirty = true; $("exclude").classList.toggle("on", S.excluded);
+  toast(S.excluded ? "Image will be left out of training" : "Image included again"); };
+$("fitBelt").onclick = () => { fit(ZONE, 2.2); draw(); }; $("fitAll").onclick = () => { fit([0, 0, W, H]); draw(); };
+$("helpBtn").onclick = () => { const h = $("help"); h.style.display = h.style.display === "block" ? "none" : "block"; };
+["showCrop", "showFull"].forEach(id => $(id).onchange = draw);
+$("conf").oninput = () => { $("confv").textContent = (+$("conf").value).toFixed(2); draw(); };
+window.addEventListener("resize", draw);
+window.addEventListener("keyup", e => { if (e.code === "Space") spaceDown = false; });
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.type !== "range") return;
+  const k = e.key.toLowerCase(), step = e.shiftKey ? 5 : 1;
+  if ((e.metaKey || e.ctrlKey) && k === "z") { e.preventDefault(); return undo(); }
+  if (e.metaKey || e.ctrlKey) return;
+  if (e.code === "Space") { spaceDown = true; e.preventDefault(); return; }
+  const arrows = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] };
+  if (arrows[k]) { e.preventDefault(); return nudge(...arrows[k], e.altKey); }
+  switch (k) {
+    case "v": setTool("select"); break; case "b": setTool("box"); break; case "x": setTool("mask"); break;
+    case "delete": case "backspace": e.preventDefault(); doDelete(); break;
+    case "m": doSnap(e.shiftKey); break; case "a": doAccept(e.shiftKey); break;
+    case "n": open(cur + 1); break; case "p": open(cur - 1); break;
+    case "enter": $("review").onclick(); break; case "s": save(); break;
+    case "e": $("exclude").onclick(); break;
+    case "1": $("fitBelt").onclick(); break; case "0": $("fitAll").onclick(); break;
+    case "c": $("showCrop").checked ^= 1; draw(); break; case "f": $("showFull").checked ^= 1; draw(); break;
+    case "h": hideOverlay = !hideOverlay; draw(); break;
+    case "escape": sel = null; setTool("select"); draw(); break;
+    case "?": $("helpBtn").onclick(); break;
+  }
+});
+window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+setTool("select");
+loadList().then(() => open(0));
+</script>
+</body>
+</html>

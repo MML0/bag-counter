@@ -1,0 +1,27 @@
+# --- never commit client footage / data ---------------------------------
+data/videos/
+data/photos/
+data/annotations_v1/images/
+data/annotations_v2/
+data/bg_frames/
+data/evidence/
+data/*.db
+data/*.db-*
+data/settings.json
+data/lane_*.json
+datasets/
+training/runs/
+training/logs/
+training/pretrained/
+results/
+backups/
+# --- build / env ---------------------------------------------------------
+.venv/
+build/
+dist/
+*.spec.bak
+__pycache__/
+*.pyc
+.DS_Store
+.claude/
+build_mac.log
