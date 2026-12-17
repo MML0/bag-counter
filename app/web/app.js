@@ -364,7 +364,7 @@ async function renderAdmin(v) {
     <section class="card span-12"><div class="card-h"><span class="icon-tile t-brand">${icon('wifi')}</span><div><h2>تنظیمات سرور</h2><div class="sub">درگاه (پورت) داشبورد و دسترسی از گوشی و تبلت؛ در <code class="latin">data/settings.json</code> هم ذخیره می‌شود</div></div></div>
       <div class="row" style="align-items:flex-end">
         <div class="field" style="margin:0;flex:0 0 160px"><label for="srv-port">پورت</label><input id="srv-port" class="ltr" type="number" min="1024" max="65535"></div>
-        <label class="row" style="gap:8px;margin-bottom:10px"><input id="srv-lan" type="checkbox" style="width:18px;height:18px"> دسترسی از شبکه (گوشی و تبلت)</label>
+        <label class="row" style="gap:8px;margin-bottom:10px"><input id="srv-lan" type="checkbox" style="width:18px;height:18px"> دسترسی از شبکه (رایانه‌ها، گوشی و تبلت)</label>
         <button class="btn btn-primary" id="srv-save">${icon('circle-check')} ذخیره و اعمال</button></div>
       <div class="help" id="srv-urls" style="margin-top:8px"></div><div class="result" id="srv-res"></div></section>
     <section class="card span-12"><div class="card-h"><span class="icon-tile t-sky">${icon('hard-drive')}</span><div><h2>فضای دیسک و پاک‌سازی</h2><div class="sub">فضای دیسکی که برنامه روی آن است، حجم داده‌ها، و پاک کردن ویدیوها، تصاویر و هشدارهای قدیمی</div></div>
@@ -388,6 +388,28 @@ async function renderAdmin(v) {
           <p class="help">هر ساعت بررسی می‌شود؛ وقتی حد پر شود قدیمی‌ترین فایل‌ها اول پاک می‌شوند.</p></div>
       </div>
       <div class="result" id="st-res"></div></section>
+    <section class="card span-12"><div class="card-h"><span class="icon-tile t-ok">${icon('archive')}</span><div><h2>پشتیبان‌گیری، خروجی و ورود داده</h2><div class="sub">هر روز خودکار یک پشتیبان از پایگاه داده‌ها گرفته می‌شود (۱۴ روز آخر نگه داشته می‌شود). فایل پشتیبان را دانلود کنید تا روی دستگاه دیگری هم بماند.</div></div>
+      <button class="end btn btn-ghost btn-icon" id="bk-refresh" aria-label="تازه‌سازی">${icon('refresh-cw')}</button></div>
+      <div class="grid st-grid">
+        <div><h3 class="st-h">${icon('archive')} پشتیبان تازه</h3>
+          <label class="row st-row"><input type="checkbox" id="bk-live" checked> داده‌های واقعی</label>
+          <label class="row st-row"><input type="checkbox" id="bk-test"> داده‌های آزمایشی</label>
+          <label class="row st-row"><input type="checkbox" id="bk-ev"> همراه با تصاویر و کلیپ‌های ناهنجاری (حجم بیشتر)</label>
+          <button class="btn btn-primary" id="bk-create" style="margin-top:10px">${icon('archive')} تهیهٔ پشتیبان</button>
+          <p class="help">رمزها و تنظیمات در فایل پشتیبان نیستند.</p></div>
+        <div><h3 class="st-h">${icon('upload')} ورود داده از فایل</h3>
+          <div class="field" style="margin:8px 0"><input type="file" id="im-file" accept=".zip,.db,.sqlite"></div>
+          <div class="field" style="margin:8px 0"><label for="im-mode">روش</label><select id="im-mode">
+            <option value="merge">افزودن به داده‌های فعلی (تکراری‌ها نادیده گرفته می‌شوند)</option>
+            <option value="replace">جایگزینی کامل داده‌های فعلی</option></select></div>
+          <div class="field" style="margin:8px 0" id="im-target-f" hidden><label for="im-target">این فایل .db مال کدام داده است؟</label><select id="im-target">
+            <option value="live">داده‌های واقعی</option><option value="test">داده‌های آزمایشی</option></select></div>
+          <button class="btn btn-soft" id="im-go" disabled>${icon('upload')} ورود داده</button>
+          <p class="help">فایل .zip پشتیبان همین برنامه، یا فایل پایگاه دادهٔ قدیمی (<span class="latin">counts.db</span>). پیش از ورود، خودکار یک پشتیبان از وضعیت فعلی گرفته می‌شود.</p></div>
+      </div>
+      <h3 class="st-h" style="margin-top:18px">${icon('clock')} پشتیبان‌های ذخیره‌شده</h3>
+      <div class="wrap" id="bk-list"></div><div class="help" id="bk-folder"></div>
+      <div class="result" id="bk-res"></div></section>
     <section class="card span-12 danger"><div class="card-h"><span class="icon-tile t-bad">${icon('rotate-ccw')}</span><div><h2>شروع از صفر</h2><div class="sub">پس از پایان آزمایش‌ها، شمارش‌ها و هشدارها را صفر کنید تا آمار واقعی از امروز شروع شود</div></div></div>
       <div class="row" style="align-items:flex-end;gap:14px">
         <div class="field" style="margin:0;flex:1 1 220px"><label for="rs-target">کدام داده</label><select id="rs-target">
@@ -429,7 +451,9 @@ async function renderAdmin(v) {
   $('#b-logout').onclick = () => { sessionStorage.removeItem('adminpw'); renderAdmin(v); };
   // ---- server settings (port / LAN): the web server moves, counting keeps running
   const paintSrv = async () => { const d = await getJSON('/api/admin/server'); $('#srv-port').value = d.port; $('#srv-lan').checked = d.lan;
-    $('#srv-urls').innerHTML = 'نشانی فعلی: ' + d.urls.map((u) => `<code>${esc(u)}</code>`).join(' · ') + (d.lan ? '' : ' · برای باز کردن روی گوشی، «دسترسی از شبکه» را روشن کنید'); };
+    $('#srv-urls').innerHTML = (d.lan ? 'نشانی‌ها — روی هر دستگاهی که به همین شبکه وصل است باز می‌شود:' : 'فقط روی همین رایانه: «دسترسی از شبکه» را روشن کنید تا دیگران هم ببینند.')
+      + `<ul class="st-list plain">${d.urls.map((u, i) => `<li><a class="ltr latin" href="${esc(u)}" target="_blank">${esc(u)}</a>${i === 0 ? ' <span class="mute">(همین رایانه)</span>' : ''}</li>`).join('')}</ul>`
+      + (d.lan ? '<span class="mute">اگر دستگاه دیگری باز نکرد: در ویندوز، به BagCounter در پنجرهٔ دیوار آتش (Firewall) اجازهٔ «شبکهٔ خصوصی» بدهید.</span>' : ''); };
   paintSrv();
   $('#srv-save').onclick = async () => {
     const port = Number($('#srv-port').value), lan = $('#srv-lan').checked, r0 = $('#srv-res');
@@ -494,6 +518,54 @@ async function renderAdmin(v) {
   $('#st-save').onclick = async () => {
     const r = await adminFetch('/api/admin/storage', { action: 'retention', evidence_days: Number($('#st-days').value), evidence_max_gb: Number($('#st-maxgb').value), min_free_gb: Number($('#st-free').value) });
     sres(r.ok, r.ok ? 'ذخیره شد و پاک‌سازی اجرا شد' : 'مقدارها معتبر نیستند'); setTimeout(paintStorage, 1500);
+  };
+  // ---- backups, export, import
+  const bres = (ok, html) => { const r = $('#bk-res'); r.className = 'result ' + (ok ? 'ok' : 'bad'); r.innerHTML = `${icon(ok ? 'circle-check' : 'circle-x')} ${html}`; };
+  const CONT = { 'counts.db': 'واقعی', 'counts_demo.db': 'آزمایشی', evidence: 'تصاویر و کلیپ‌ها' };
+  const LBL = { manual: 'دستی', auto: 'خودکار روزانه', 'before-import': 'پیش از ورود داده' };
+  const fmtFull = (ts) => fa({ year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ts * 1000));
+  const paintBackups = async () => {
+    const d = await adminGet('/api/admin/backups');
+    $('#bk-folder').innerHTML = `پوشه: <span class="ltr latin">${esc(d.folder)}</span>`;
+    $('#bk-list').innerHTML = d.backups.length ? `<table><tr><th>زمان</th><th>نوع</th><th>محتوا</th><th>حجم</th><th></th></tr>${d.backups.map((b) => `<tr>
+      <td>${fmtFull(b.created)}</td><td>${LBL[b.label] || esc(b.label)}</td><td>${b.contents.map((c) => CONT[c] || esc(c)).join('، ')}</td><td>${fmtBytes(b.bytes)}</td>
+      <td class="bk-acts"><button class="btn btn-ghost btn-icon" data-dl="${esc(b.name)}" aria-label="دانلود" title="دانلود">${icon('download')}</button>
+        <button class="btn btn-ghost btn-icon" data-rs="${esc(b.name)}" aria-label="بازگردانی" title="بازگردانی">${icon('rotate-ccw')}</button>
+        <button class="btn btn-ghost btn-icon" data-rm="${esc(b.name)}" aria-label="پاک کردن" title="پاک کردن">${icon('trash-2')}</button></td></tr>`).join('')}</table>`
+      : '<span class="mute">هنوز پشتیبانی نیست</span>';
+    v.querySelectorAll('[data-dl]').forEach((b) => (b.onclick = async () => { const r = await adminFetch('/api/admin/backups', { action: 'token', name: b.dataset.dl }); if (r.ok) location.href = r.url; }));
+    v.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { if (!confirm('این پشتیبان پاک شود؟')) return;
+      const r = await adminFetch('/api/admin/backups', { action: 'delete', name: b.dataset.rm }); bres(r.ok, r.ok ? 'پاک شد' : 'انجام نشد'); paintBackups(); }));
+    v.querySelectorAll('[data-rs]').forEach((b) => (b.onclick = async () => {
+      if (!confirm('داده‌های فعلی با این پشتیبان جایگزین شوند؟ (پیش از آن خودکار از وضعیت فعلی پشتیبان گرفته می‌شود)')) return;
+      const r = await adminFetch('/api/admin/backups', { action: 'restore', name: b.dataset.rs, mode: 'replace' });
+      bres(r.ok, r.ok ? 'بازگردانی شد' : IMSG[r.message] || esc(r.message)); paintBackups(); paintStorage(); pollSummary(); }));
+  };
+  const IMSG = { bad_db: 'فایل، پایگاه دادهٔ این برنامه نیست', no_db: 'در فایل zip پایگاه داده‌ای نیست', need_target: 'مشخص کنید فایل مال کدام داده است', bad_request: 'فایل یا تنظیمات نامعتبر است' };
+  paintBackups(); $('#bk-refresh').onclick = paintBackups;
+  $('#bk-create').onclick = async () => {
+    const kinds = [$('#bk-live').checked && 'live', $('#bk-test').checked && 'test'].filter(Boolean);
+    if (!kinds.length) return bres(false, 'دست‌کم یکی از داده‌ها را انتخاب کنید');
+    const b = $('#bk-create'); b.disabled = true;
+    try { const r = await adminFetch('/api/admin/backups', { action: 'create', kinds, evidence: $('#bk-ev').checked });
+      bres(r.ok, r.ok ? `پشتیبان ساخته شد (${fmtBytes(r.bytes)}) — برای نگه‌داشتن روی دستگاه دیگر، دانلودش کنید` : 'انجام نشد'); paintBackups(); }
+    finally { b.disabled = false; }
+  };
+  $('#im-file').onchange = () => { const f = $('#im-file').files[0]; $('#im-go').disabled = !f; $('#im-target-f').hidden = !f || /\.zip$/i.test(f.name); };
+  $('#im-go').onclick = () => {
+    const f = $('#im-file').files[0]; if (!f) return; const mode = $('#im-mode').value;
+    if (mode === 'replace' && !confirm('داده‌های فعلی کاملاً جایگزین شوند؟ (پیش از آن خودکار از وضعیت فعلی پشتیبان گرفته می‌شود)')) return;
+    const q = new URLSearchParams({ mode }); if (!/\.zip$/i.test(f.name)) q.set('target', $('#im-target').value);
+    const x = new XMLHttpRequest(), b = $('#im-go'); b.disabled = true;
+    x.open('POST', '/api/admin/import?' + q); x.setRequestHeader('X-Admin-Password', PW()); x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = (e) => { if (e.lengthComputable) bres(true, `در حال ارسال… ${num(100 * e.loaded / e.total)}٪`); };
+    x.onload = () => { b.disabled = false; let r = {}; try { r = JSON.parse(x.responseText); } catch { }
+      if (r.ok) { const t = Object.entries(r.result).map(([k, v]) => `${k === 'live' ? 'واقعی' : 'آزمایشی'}: ${num(v.counts)} کیسه${v.events != null ? ` و ${num(v.events)} رویداد/هشدار` : ''}`).join(' · ');
+        bres(true, `${mode === 'merge' ? 'افزوده شد' : 'جایگزین شد'} — ${t}${r.evidence_files ? ` · ${num(r.evidence_files)} فایل تصویر/کلیپ` : ''}`); }
+      else bres(false, IMSG[r.message] || esc(r.message || 'انجام نشد'));
+      paintBackups(); paintStorage(); pollSummary(); };
+    x.onerror = () => { b.disabled = false; bres(false, 'ارسال ناموفق بود'); };
+    x.send(f);
   };
   // ---- reset
   const paintReset = () => { if (!ST) return; const x = ST.dbs[$('#rs-target').value];

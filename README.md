@@ -102,6 +102,12 @@ latest anomalies), **گزارش‌ها** (60-day daily, 12 Jalali months, 5-week
   **Extract the zip first.** Run from inside the zip/rar, it lives in a temp folder and loses everything (it warns you).
 - **Admin → disk space and cleanup:** disk usage, deleting test videos, deleting anomaly pictures/clips or old warnings
   older than N days, and automatic cleanup limits (days to keep, size cap, free space to always keep).
+- **Admin → backup, export and import:** a daily automatic backup (last 14 kept, `data/backups/`), backups on demand
+  (optionally with the anomaly clips), one-time download links, and import of a backup `.zip` or an old `counts.db` by
+  merging (duplicates skipped) or replacing. A safety backup is taken first. Settings and passwords are never in a backup.
+- **Network:** the dashboard listens on every address of the computer (open it from other PCs and phones on the same
+  network). The console and Admin → Server settings list the addresses. Use `--local-only`, or turn it off in Admin, to keep it on this PC.
+- **Count line:** drawn across the belt, perpendicular to the learned bag path; the admin slider moves it along the belt.
 - **Admin → start from zero:** after testing, empty the real (`data/counts.db`) or the test data (`data/counts_demo.db`):
   counts, totals, warnings and their files. You must type `RESET` to confirm. Settings and the learned line are kept.
 - **macOS / local build:** `pip install pyinstaller` then `pyinstaller --noconfirm packaging/bagcounter.spec`

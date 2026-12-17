@@ -8,3 +8,4 @@ numpy
 pyyaml
 lap
 imageio-ffmpeg
+psutil>=5.9

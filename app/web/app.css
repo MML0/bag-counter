@@ -290,3 +290,4 @@ dl.kv dt { color: var(--mute); } dl.kv dd { margin: 0; font-weight: 600; }
 .st-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 .st-row { flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
 .st-num { width: 84px; height: 36px; border-radius: 10px; border: 1px solid var(--line); padding: 0 10px; font: inherit; font-feature-settings: normal; text-align: left; }
+.bk-acts { white-space: nowrap; } .bk-acts .btn-icon { width: 32px; height: 32px; }

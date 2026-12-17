@@ -23,13 +23,14 @@ import yaml  # noqa: E402
 from countdb import connect, hour_floor  # noqa: E402
 from engine import Engine, mask_url, probe  # noqa: E402
 from stats import summary  # noqa: E402
-import evidence, storage  # noqa: E402
+import backup, evidence, storage  # noqa: E402
 from version import __version__  # noqa: E402
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--version", action="version", version=f"BagCounter {__version__}")
 ap.add_argument("--port", type=int, help="override the port saved in data/settings.json (default 8780)")
-ap.add_argument("--lan", action="store_true", help="listen on the local network (phones/tablets) — overrides settings")
+ap.add_argument("--lan", action="store_true", help="serve on every network address (the default) — overrides settings")
+ap.add_argument("--local-only", action="store_true", help="serve on this computer only (127.0.0.1) — overrides settings")
 ap.add_argument("--selftest", action="store_true", help="start, process frames, check the API, exit (used by the build)")
 ap.add_argument("--no-browser", action="store_true", help="don't open the dashboard in the browser at start")
 args = ap.parse_args()
@@ -49,7 +50,9 @@ def load_settings():
     s.setdefault("rtsp", "")
     s.setdefault("admin_password", f"{secrets.randbelow(10**6):06d}")
     s.setdefault("port", 8780)
-    s.setdefault("lan", False)
+    s.setdefault("lan", True)                      # True = all network addresses (other PCs, phones), False = this PC only
+    if s.get("rev", 1) < 2:                         # v1.1: serve on every address by default (old installs had it off)
+        s["lan"], s["rev"] = True, 2
     s.setdefault("evidence_days", 30)               # anomaly thumbnails/clips older than this are deleted
     s.setdefault("evidence_max_gb", 2)              # cap for the evidence folder
     s.setdefault("min_free_gb", 2)                  # keep this much free on the disk (oldest evidence goes first)
@@ -190,14 +193,26 @@ class H(BaseHTTPRequestHandler):
                 pass
             return self.send(200, {"lane": lc.snapshot() if lc else None, "moves": moves})
         if p == "/api/admin/server":
-            ip = lan_ip()
-            return self.send(200, {"port": SERVER["port"], "lan": SERVER["lan"], "lan_ip": ip,
-                                   "urls": [f"http://127.0.0.1:{SERVER['port']}"] + ([f"http://{ip}:{SERVER['port']}"] if SERVER["lan"] and ip else [])})
+            return self.send(200, {"port": SERVER["port"], "lan": SERVER["lan"], "urls": urls()})
         if p == "/api/admin/storage":
             if not self.authed(): time.sleep(0.5); return self.send(401, {"error": "unauthorized"})
             u = storage.usage(R, S["video"] if S["mode"] == "test" else None)
             u["retention"] = {k: S[k] for k in ("evidence_days", "evidence_max_gb", "min_free_gb")}; u["mode"] = S["mode"]
             return self.send(200, u)
+        if p == "/api/admin/backups":
+            if not self.authed(): time.sleep(0.5); return self.send(401, {"error": "unauthorized"})
+            return self.send(200, {"backups": backup.listing(R), "folder": str(backup.folder(R))})
+        if p.startswith("/download/"):                  # one-time token from POST /api/admin/backups {action: token}
+            name = p[len("/download/"):]; q = dict(x.split("=", 1) for x in (self.path.split("?", 1) + [""])[1].split("&") if "=" in x)
+            tok = TOKENS.pop(q.get("t", ""), None); f = backup.path_of(R, name)
+            if not tok or tok[0] != name or time.time() > tok[1] or not f:
+                return self.send(403, {"error": "expired"})
+            self.send_response(200); self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{f.name}"'); self.send_header("Content-Length", str(f.stat().st_size))
+            self.end_headers()
+            with open(f, "rb") as fh:
+                while chunk := fh.read(1 << 20): self.wfile.write(chunk)
+            return
         if p == "/api/admin/snapshot":
             jpg = engine.snapshot()
             return self.send(200, jpg, "image/jpeg") if jpg else self.send(503, {"error": "no_frame"})
@@ -212,6 +227,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200 if ok else 401, {"ok": ok})
         if not self.authed():
             time.sleep(0.5); return self.send(401, {"error": "unauthorized"})
+        if p == "/api/admin/import":                   # raw file body (a backup .zip or a .db), streamed to disk
+            return self.import_upload()
         b = self.body()
         if p == "/api/admin/test":
             url = (b.get("url") or "").strip() or S["rtsp"]
@@ -259,6 +276,26 @@ class H(BaseHTTPRequestHandler):
             except (KeyError, TypeError, ValueError):
                 return self.send(400, {"ok": False, "message": "bad_value"})
             return self.send(400, {"ok": False, "message": "bad_action"})
+        if p == "/api/admin/backups":
+            act = b.get("action")
+            if act == "create":
+                kinds = tuple(k for k in (b.get("kinds") or ["live", "test"]) if k in backup.NAMES)
+                if not kinds: return self.send(400, {"ok": False, "message": "bad_kinds"})
+                f = backup.create(R, kinds, evidence=bool(b.get("evidence")), version=__version__)
+                return self.send(200, {"ok": True, "name": f.name, "bytes": f.stat().st_size})
+            f = backup.path_of(R, b.get("name"))
+            if not f: return self.send(404, {"ok": False, "message": "not_found"})
+            if act == "delete":
+                f.unlink(); return self.send(200, {"ok": True})
+            if act == "token":
+                tok = secrets.token_urlsafe(18); TOKENS[tok] = (f.name, time.time() + 120)
+                return self.send(200, {"ok": True, "url": f"/download/{f.name}?t={tok}"})
+            if act == "restore":
+                mode = b.get("mode", "replace")
+                if mode not in ("merge", "replace"): return self.send(400, {"ok": False, "message": "bad_mode"})
+                r = backup.import_file(R, f, mode, version=__version__); forget_open(); bust()
+                return self.send(200 if r["ok"] else 400, r)
+            return self.send(400, {"ok": False, "message": "bad_action"})
         if p == "/api/admin/reset":
             kind = b.get("target")
             if kind not in storage.DBS or b.get("confirm") != "RESET":
@@ -293,6 +330,30 @@ class H(BaseHTTPRequestHandler):
             with _cache_lock: _cache["t"] = 0
             return self.send(200, {"ok": True})
         self.send(404, {"error": "not found"})
+
+    def import_upload(self):
+        q = dict(x.split("=", 1) for x in (self.path.split("?", 1) + [""])[1].split("&") if "=" in x)
+        mode, target = q.get("mode", "merge"), q.get("target")
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if mode not in ("merge", "replace") or not 0 < n <= MAX_IMPORT:
+            return self.send(400, {"ok": False, "message": "bad_request"})
+        import tempfile
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".upload", dir=backup.folder(R))
+        try:
+            left = n
+            with tmp:
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk: break
+                    tmp.write(chunk); left -= len(chunk)
+            if left: return self.send(400, {"ok": False, "message": "incomplete"})
+            r = backup.import_file(R, tmp.name, mode, target, version=__version__)
+            forget_open(); bust()
+            return self.send(200 if r["ok"] else 400, r)
+        except Exception as e:
+            return self.send(400, {"ok": False, "message": f"{type(e).__name__}: {e}"})
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
     # ---------- evidence files (thumbnails + clips), with Range support for iPhone video playback
     def evidence_file(self, rel):
@@ -353,12 +414,32 @@ def bust():
     with _cache_lock: _cache["t"] = 0
 
 
-def lan_ip():
+def lan_ips():
+    """Every IPv4 address of this computer except loopback / link-local: Wi-Fi, Ethernet, VPN, a public IP if the
+    machine has one. The server listens on all of them (0.0.0.0) when network access is on."""
+    ips = []
     try:
+        import psutil
+        for name, addrs in psutil.net_if_addrs().items():
+            for a in addrs:
+                if a.family == socket.AF_INET and not a.address.startswith(("127.", "169.254.")): ips.append(a.address)
+    except Exception:
+        pass
+    try:                                              # the address used for the default route first
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("10.255.255.255", 1)); ip = s.getsockname()[0]; s.close()
-        return ip
+        if not ip.startswith("127."): ips.insert(0, ip)
     except OSError:
-        return None
+        pass
+    return list(dict.fromkeys(ips))
+
+
+def lan_ip():
+    ips = lan_ips(); return ips[0] if ips else None
+
+
+def urls():
+    port = SERVER["port"]
+    return [f"http://127.0.0.1:{port}"] + ([f"http://{ip}:{port}" for ip in lan_ips()] if SERVER["lan"] else [])
 
 
 class Server(ThreadingHTTPServer):
@@ -369,6 +450,18 @@ class Server(ThreadingHTTPServer):
 
 
 SERVER = {"srv": None, "port": None, "lan": None}
+TOKENS = {}                                          # one-time download tokens: token -> (backup name, expiry)
+MAX_IMPORT = 20 * 1024 ** 3
+
+
+def auto_backups():
+    while True:
+        try:
+            f = backup.auto(R, __version__)
+            if f: print(f"[backup] daily backup: {f.name}", flush=True)
+        except Exception as e:
+            print("[backup] failed:", e, flush=True)
+        time.sleep(3600)
 
 
 def port_free(port, lan):
@@ -382,8 +475,13 @@ def port_free(port, lan):
 def announce():
     port, lan = SERVER["port"], SERVER["lan"]
     print(f"Dashboard: http://127.0.0.1:{port}", flush=True)
-    if lan and lan_ip():
-        print(f"On phones/tablets (same Wi-Fi): http://{lan_ip()}:{port}", flush=True)
+    if lan:
+        for u in urls()[1:]:
+            print(f"On the network (other PCs, phones): {u}", flush=True)
+        if sys.platform == "win32":
+            print("If other devices can't open it: allow BagCounter in the Windows Firewall prompt (Private networks).", flush=True)
+    else:
+        print("This computer only. Turn on network access in Admin -> Server settings to open it from other devices.", flush=True)
 
 
 def rebind(port, lan):
@@ -426,7 +524,7 @@ def selftest():
 
 if __name__ == "__main__":
     import os
-    port = args.port or int(S.get("port", 8780)); lan = args.lan or bool(S.get("lan", False))
+    port = args.port or int(S.get("port", 8780)); lan = (args.lan or bool(S.get("lan", True))) and not args.local_only
     print(f"BagCounter {__version__}", flush=True)
     rebind(port, lan)
     print(f"Admin password: {S['admin_password']}   (stored in {SETTINGS})", flush=True)
@@ -437,6 +535,7 @@ if __name__ == "__main__":
               "or counts and settings will be lost.", flush=True)
     if args.selftest:
         selftest()
+    threading.Thread(target=auto_backups, daemon=True).start()
     if paths.FROZEN and not args.no_browser:          # double-clicked app: open the dashboard
         import webbrowser
         threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{SERVER['port']}")).start()

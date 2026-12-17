@@ -80,7 +80,7 @@ class LaneCounter:
         self.prev_t = t
         seen = set()
         for x1, y1, x2, y2, i in tracks:
-            i = int(i); cx, cy = (x1 + x2) / 2, (y1 + y2) / 2; seen.add(i)
+            i = int(i); cy = (y1 + y2) / 2; cx = self.along((x1 + x2) / 2, cy); seen.add(i)
             tr = self.tracks.get(i)
             if tr is None:
                 tr = self.tracks[i] = Track(i, t, cx, cy, (x1, y1, x2, y2))
@@ -152,6 +152,23 @@ class LaneCounter:
         old = self.line; self.line = float(x)
         if locked is not None: self.locked = bool(locked)
         self.out.append(("line", self.prev_t or 0, old, self.line, reason))
+
+    def along(self, x, y):
+        """Position along the belt, in x pixels: the foot of the perpendicular from (x, y) onto the learned path
+        y = a*x + c. The count line is perpendicular to that path, so 'crossed the line' = 'along' passed self.line.
+        Before a path is learned this is plain x (a vertical line)."""
+        yf = self.base.get("yfit")
+        if yf is None: return x
+        a, c = yf
+        return (x + a * (y - c)) / (1 + a * a)
+
+    def line_segment(self, half=58.0, x=None):
+        """End points (crop pixels) of the count line drawn across the belt, perpendicular to the bag path."""
+        L = self.line if x is None else x
+        yf = self.base.get("yfit")
+        if yf is None: return (L, 140.0), (L, 255.0)
+        a, c = yf; n = (a * a + 1) ** 0.5; cy = a * L + c
+        return (L + half * a / n, cy - half / n), (L - half * a / n, cy + half / n)
 
     def snapshot(self):
         b = self.base

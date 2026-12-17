@@ -2,6 +2,27 @@
 
 Download the Windows app from the release page: `BagCounter-<version>-windows.zip`. **Extract it first** (right-click → Extract All), then run `BagCounter\BagCounter.exe` from the extracted folder.
 
+## v1.1.0
+
+### Count line follows the belt
+- The count line is now drawn **across the belt, perpendicular to the path the bags travel** (learned from the first bags). It used to be a vertical line. Moving it in the admin page slides it **along the belt**.
+- Crossings are measured along the bag path. On the test videos the counts are unchanged: 43 / 186 / 64 bags on the full videos, and the same results on the hand-counted windows.
+
+### Open the dashboard from other computers and phones
+- The dashboard now listens on **every network address** of the computer by default (Wi-Fi, Ethernet, VPN), not only `127.0.0.1`. Installs that had this off are switched over once.
+- The admin page and the console list every address to open. `--local-only` keeps it on this computer only.
+- On Windows, allow BagCounter in the firewall prompt (Private networks) the first time.
+
+### Backup, export and import
+- **Daily automatic backup** of both databases; the last 14 are kept in `data/backups`.
+- **Backup now**: real and/or test data, optionally with the anomaly pictures/clips. **Download** it (one-time link) to keep a copy on another device.
+- **Import** a backup `.zip` or an old `counts.db`:
+  - **merge** adds only rows not already there, so importing the same file twice changes nothing;
+  - **replace** overwrites the current data.
+
+  A safety backup is taken before every import. **Restore** any saved backup with one click.
+- Backups never include settings or passwords.
+
 ## v1.0.1
 
 ### Fixes

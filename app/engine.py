@@ -204,9 +204,9 @@ class Engine(threading.Thread):
                 self.evidence.end(e[1], e[2])
 
     def _draw(self, crop, tracks):
-        view = crop.copy(); lx = int(self.lc.line)
+        view = crop.copy(); p1, p2 = self.lc.line_segment()              # across the belt, perpendicular to the bag path
         col = CYAN if not self.lc.active else (40, 120, 230)                 # line turns orange while an anomaly is open
-        cv2.line(view, (lx, 140), (lx, 255), col, 3, cv2.LINE_AA)
+        cv2.line(view, tuple(map(int, p1)), tuple(map(int, p2)), col, 3, cv2.LINE_AA)
         for x1, y1, x2, y2, i in tracks:
             x1, y1, x2, y2, i = int(x1), int(y1), int(x2), int(y2), int(i)
             c = GREEN if i in self.counted else WHITE
@@ -299,8 +299,8 @@ class Engine(threading.Thread):
             return None
         f = self.raw.copy(); x1, y1, x2, y2 = self.roi
         cv2.rectangle(f, (x1, y1), (x2, y2), CYAN, 3)
-        sx = (x2 - x1) / 640; gx = int(x1 + self.lc.line * sx)
-        cv2.line(f, (gx, int(y1 + 140 * sx)), (gx, int(y1 + 255 * sx)), GREEN, 3)
+        sx = (x2 - x1) / 640; p1, p2 = self.lc.line_segment()
+        cv2.line(f, (int(x1 + p1[0] * sx), int(y1 + p1[1] * sx)), (int(x1 + p2[0] * sx), int(y1 + p2[1] * sx)), GREEN, 3)
         f = cv2.resize(f, (960, int(f.shape[0] * 960 / f.shape[1])))
         ok, buf = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 80])
         return buf.tobytes() if ok else None
