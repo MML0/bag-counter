@@ -67,6 +67,7 @@ class LaneCounter:
         self.tracks, self.done = {}, deque(maxlen=400)
         self.state, self.state_t, self.last_motion, self.last_seen = "EMPTY", None, -1e9, -1e9
         self.active = {}                 # ongoing anomaly kind -> start t
+        self.recent_seg = None
         self.pending_line, self.pending_n = None, 0
         self.vanish_cand, self.vanish_hits = [], deque()
         self.prev_t = None
@@ -172,7 +173,7 @@ class LaneCounter:
 
     def snapshot(self):
         b = self.base
-        return dict(line=self.line, locked=self.locked, state=self.state, seg=b["seg"], learned=b["learned"],
+        return dict(recent_seg=self.recent_seg, line=self.line, locked=self.locked, state=self.state, seg=b["seg"], learned=b["learned"],
                     break_zones=b.get("break_zones", [])[:20], yfit=b.get("yfit"), ystd=b.get("ystd"), base_line=self.base_line,
                     entry=b["entry"], exit=b["exit"], speed=b["speed"], active=dict(self.active))
 
@@ -229,12 +230,36 @@ class LaneCounter:
         self._last_frag_eval = t
         while self.frags and t - self.frags[0][0] > 60: self.frags.popleft()
         lane_recent = [d for d in self.done if t - d["t"] <= 60]
-        moving = [(f[1], f[2]) for f in self.frags] + [(d["entry"], d["exit"]) for d in lane_recent]
-        stretch = (np.percentile([m[1] for m in moving], 75) - np.percentile([m[0] for m in moving], 25)) if len(moving) >= 5 else 1e9
-        if (len(self.frags) >= 5 and not lane_recent) or stretch < self.p["min_seg"]:
+        # Completed paths own recovery. A quiet five-second period is not
+        # evidence that a persistent obstruction has disappeared.
+        if len(self.frags) >= 5 and not lane_recent:
             self._anomaly(t, "lane_blocked", {"fragments": len(self.frags)}, ongoing=True)
-        elif "lane_blocked" in self.active and len(lane_recent) >= 2 and stretch >= self.p["min_seg"]:
-            self._end(t, "lane_blocked")
+            window = self._window([(a, z) for _, a, z in self.frags])
+            if window:
+                self._center(t, *window)
+
+    @staticmethod
+    def _window(paths):
+        """Require a majority of paired tracks spanning the same midpoint.
+        Independent percentiles can invert the bounds on split tracks."""
+        a, z = np.median(paths, axis=0)
+        mid = (a + z) / 2
+        support = [(x, y) for x, y in paths if x < mid < y]
+        if len(support) * 2 <= len(paths):
+            return None
+        a, z = np.median(support, axis=0)
+        return float(a), float(z)
+
+    def _center(self, t, a, z):
+        if z <= a:
+            return
+        self.recent_seg = (round(a, 1), round(z, 1))
+        target = (a + z) / 2
+        # Scale the deadband with the visible span, even below min_seg.
+        if not self.locked and abs(target - self.line) > min(4., .04 * (z - a)):
+            old, self.line = self.line, round(target, 1)
+            self.out.append(("line", t, old, self.line, "coverage"))
+        self.pending_line, self.pending_n = None, 0
 
     def _per_track_checks(self, t, tr, seen, jumped=False):
         p, b = self.p, self.base
@@ -416,16 +441,17 @@ class LaneCounter:
                     self._anomaly(ct, "vanished", {"id": cid, "x": cx, "n": len(self.vanish_hits)}); self.vanish_hits.clear()
         self.vanish_cand = still_c
         if len(r) < p["recent_min"]: return
-        r_exit, r_entry = float(np.median([d["exit"] for d in r])), float(np.median([d["entry"] for d in r]))
-        if r_exit < b["exit"] - p["shift_px"]:
-            self._anomaly(t, "covered_exit", {"exit_was": round(b["exit"]), "exit_now": round(r_exit)}, ongoing=True)
-        elif r_exit > b["exit"] - p["recover_px"]:
-            self._end(t, "covered_exit")
-        if r_entry > b["entry"] + p["shift_px"]:
-            self._anomaly(t, "covered_entry", {"entry_was": round(b["entry"]), "entry_now": round(r_entry)}, ongoing=True)
-        elif r_entry < b["entry"] + p["recover_px"]:
-            self._end(t, "covered_entry")
-        a = float(np.percentile([d["entry"] for d in r], 75)); z = float(np.percentile([d["exit"] for d in r], 25))
+        window = self._window([(d["entry"], d["exit"]) for d in r])
+        if not window:
+            return
+        a, z = window
+        for kind, key, edge, sign in (("covered_exit", "exit", z, -1),
+                                      ("covered_entry", "entry", a, 1)):
+            shifts = [sign * (d[key] - b[key]) for d in r]
+            if sum(v > p["shift_px"] for v in shifts) >= .7 * len(r):
+                self._anomaly(t, kind, {key + "_was": round(b[key]), key + "_now": round(edge)}, ongoing=True)
+            elif sum(v < p["recover_px"] for v in shifts) >= .7 * len(r):
+                self._end(t, kind)
         # hidden middle: recent bags keep vanishing and reappearing over the same stretch
         hid = None
         brk = [b_ for b_ in self.breaks if t - b_[0] <= p["recent_max_age"] and b_[1] < b["exit"] - 40
@@ -443,26 +469,30 @@ class LaneCounter:
             a, z = max(left, right, key=lambda s_: s_[1] - s_[0])
         elif "occluded_middle" in self.active and len(brk) < 2:
             self._end(t, "occluded_middle")
-        if z - a < p["min_seg"]:
+        if z <= a:
+            return
+        self.recent_seg = (round(a, 1), round(z, 1))
+        # A cluster of truncated paths mixed with full passages can mimic a
+        # tiny window. Require corroboration before moving the line there.
+        covered = self.active.keys() & {"covered_exit", "covered_entry", "occluded_middle"}
+        narrow = sum(d["exit"] - d["entry"] < p["min_seg"] for d in r)
+        if z - a < p["min_seg"] and (covered or narrow >= .7 * len(r)):
             self._anomaly(t, "lane_blocked", {"visible_from": round(a), "visible_to": round(z)}, ongoing=True)
-        else:
+        elif z - a >= 1.15 * p["min_seg"]:
             self._end(t, "lane_blocked")
         if self.locked: return
         if self.base_line is None and b["learned"]:
             normal = list(self.done)[-60:]
             self.base_line = self._best_line(normal, b["entry"] + 30, b["exit"] - 60) or (b["seg"][0] + b["seg"][1]) / 2
-        covered = self.active.keys() & {"covered_exit", "covered_entry", "occluded_middle"}
-        if covered:
-            best = self._best_line(r, a, min(z, b["exit"] - 60)) if z - a >= p["min_seg"] else None
-            target = best if best is not None else ((a + z) / 2 if z - a >= p["min_seg"] else self.line)
-        else:
-            target = self.base_line if self.base_line is not None else self.line
-        if abs(target - self.line) > p["line_move_px"]:
+        if covered or "lane_blocked" in self.active:
+            self._center(t, a, z)
+            return
+        target = self.base_line if self.base_line is not None else self.line
+        if abs(target - self.line) > 4:
             self.pending_n = self.pending_n + 1 if self.pending_line is not None and abs(target - self.pending_line) < p["line_move_px"] else 1
             self.pending_line = target
             if self.pending_n >= p["line_confirm"]:
                 old = self.line; self.line = round(target, 1); self.pending_line, self.pending_n = None, 0
-                reason = "coverage" if (self.active.keys() & {"covered_exit", "covered_entry"}) else "lane_center"
-                self.out.append(("line", t, old, self.line, reason))
+                self.out.append(("line", t, old, self.line, "lane_center"))
         else:
             self.pending_line, self.pending_n = None, 0

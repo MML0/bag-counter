@@ -2,6 +2,13 @@
 
 Download the Windows app from the release page: `BagCounter-<version>-windows.zip`. **Extract it first** (right-click → Extract All), then run `BagCounter\BagCounter.exe` from the extracted folder.
 
+## v1.1.1
+
+### Counting through partial obstructions
+- The automatic count line follows the estimated midpoint of the visible belt, even when less than 80 pixels remain visible. Manual line locks still work.
+- The counter checks for consistent bag paths before treating short tracks as a blockage. A quiet interval alone no longer clears an active blockage.
+- In video tests, the morning count stayed at 522. On the obstructed recording, repeated blockage alerts fell from 96 to 1 and direct line counts rose from 181 to 199. The detector still needs several tracks to confirm a change.
+
 ## v1.1.0
 
 ### Count line follows the belt
