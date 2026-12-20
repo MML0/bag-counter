@@ -349,7 +349,7 @@ async function renderAdmin(v) {
     </section>
     <section class="card span-5"><div class="card-h"><span class="icon-tile t-ok">${icon('activity')}</span><div><h2>وضعیت فعلی</h2></div></div>
       <dl class="kv" id="state-kv"></dl></section>
-    <section class="card span-7"><div class="card-h"><span class="icon-tile t-brand">${icon('eye')}</span><div><h2>بررسی زاویهٔ دوربین</h2><div class="sub">کادر آبی = ناحیهٔ شمارش، خط سبز = خط شمارش. اگر دوربین جابه‌جا شده، این ناحیه را در <code class="latin">config/camera.yaml</code> اصلاح کنید.</div></div>
+    <section class="card span-7"><div class="card-h"><span class="icon-tile t-brand">${icon('eye')}</span><div><h2>بررسی زاویهٔ دوربین</h2><div class="sub">کادر آبی = ناحیهٔ شمارش، مسیر زرد = مسیر کیسه‌ها، خط آبی یا نارنجی = خط شمارش. اگر دوربین جابه‌جا شده، این ناحیه را در <code class="latin">config/camera.yaml</code> اصلاح کنید.</div></div>
       <button class="end btn btn-ghost btn-icon" id="b-snap" aria-label="تازه‌سازی">${icon('refresh-cw')}</button></div>
       <img class="snap" id="snap" alt="نمای کامل دوربین با ناحیهٔ شمارش"></section>
     <section class="card span-7"><div class="card-h"><span class="icon-tile t-sky">${icon('move-horizontal')}</span><div><h2>خط شمارش شناور</h2><div class="sub">خط خودکار در وسط بخشی از نوار قرار می‌گیرد که کیسه‌ها در آن دیده می‌شوند</div></div></div>
@@ -467,9 +467,17 @@ async function renderAdmin(v) {
   const paintLane = async () => {
     if (route !== 'admin' || !$('#lane-bar')) return;
     const d = await getJSON('/api/lane'); const L = d.lane; if (!L) return;
-    const pct = (x) => `${(100 * x / 640).toFixed(1)}%`;
-    $('#lane-bar').innerHTML = `<div class="seg" style="left:${pct(L.seg[0])};width:${pct(L.seg[1] - L.seg[0])}"></div><div class="ln" style="left:${pct(L.line)}"></div>`;
-    $('#lane-info').innerHTML = `خط در x = <b class="ltr">${num(L.line)}</b> از ۶۴۰ · بخش دیدنی مسیر <span class="ltr">${num(L.seg[0])}–${num(L.seg[1])}</span> · ${L.learned ? 'مسیر آموخته شده' : 'در حال یادگیری مسیر…'} · نوار ${BELT[L.state] || ''}${L.locked ? ' · <b>قفل است</b>' : ''}`;
+    const [lo, hi] = L.recent_seg || L.seg;
+    const [a, b] = L.yfit || [0, 197.5];
+    const y = x => a * x + b;
+    const [[x1, y1], [x2, y2]] = L.gate;
+    const color = Object.keys(L.active).length ? '#ff842e' : '#32baff';
+    $('#lane-bar').innerHTML = `<svg viewBox="0 0 640 360" role="img" aria-label="مسیر نوار و خط شمارش" stroke-linecap="round">
+      <path d="M${L.seg[0]} ${y(L.seg[0])} L${L.seg[1]} ${y(L.seg[1])}" stroke="#cbd5e1" stroke-width="4" stroke-dasharray="7 9"/>
+      <path d="M${lo} ${y(lo)} L${hi} ${y(hi)}" stroke="#ffe044" stroke-width="7"/>
+      <path d="M${x1} ${y1} L${x2} ${y2}" stroke="${color}" stroke-width="6"/>
+    </svg>`;
+    $('#lane-info').innerHTML = `خط در x = <b class="ltr">${num(L.line)}</b> از ۶۴۰ · بخش دیدنی مسیر <span class="ltr">${num(lo)}–${num(hi)}</span> · ${L.learned ? 'مسیر آموخته شده' : 'در حال یادگیری مسیر…'} · نوار ${BELT[L.state] || ''}${L.locked ? ' · <b>قفل است</b>' : ''}`;
     $('#ln-lock').innerHTML = L.locked ? `${icon('lock-open')} آزاد کردن خط` : `${icon('lock')} قفل خط`; $('#ln-lock').dataset.locked = L.locked ? '1' : '';
     $('#ln-moves').innerHTML = d.moves.length ? `<table><tr><th>زمان</th><th>از</th><th>به</th><th>دلیل</th></tr>${d.moves.map((m) => `<tr><td>${fmtTime(m.ts)}</td><td>${num(m.from)}</td><td>${num(m.to)}</td><td>${WHYL[m.why] || m.why}</td></tr>`).join('')}</table>` : '<span class="mute">هنوز جابه‌جایی‌ای ثبت نشده</span>';
   };

@@ -28,6 +28,44 @@ PUBLISH_FPS, OUT_W = 12, 960            # shared stream: at most 12 fps, 960 px 
 JPEG_QUALITY = 72
 
 
+def camera_counter(cfg, base=None):
+    # Morning calibration for the shipped 640x360 crop. Other camera
+    # layouts can provide their own initial_path or disable it with null.
+    default = (0.33018, 87.22) if list(cfg["roi"]) == [448, 340, 1088, 700] else None
+    fit = cfg.get("initial_path", default)
+    if base:
+        slope = (base.get("yfit") or (0, 0))[0]
+        flat = fit and abs(slope) < .02 and abs(fit[0]) > .1
+        partial = fit and base.get("exit", 395) - base.get("entry", 115) < 140
+        if not base.get("yfit") or flat or partial:
+            base = None  # relearn legacy, flat or obstructed startup calibration
+    return LaneCounter(gate_x=cfg["gate_x"], baseline=base, initial_fit=fit)
+
+
+def draw_lane(view, lc):
+    """Same crop coordinates for stream, admin camera check and replay."""
+    sx, sy = view.shape[1] / 640, view.shape[0] / 360
+
+    def point(x, y):
+        return round(x * sx), round(y * sy)
+
+    fit = lc.base.get("yfit") or lc.initial_fit
+    if fit:
+        a, c = fit
+        lo, hi = lc.recent_seg or lc.base["seg"]
+        start, end = lc.base["seg"]
+        for x in range(round(start), round(end), 14):
+            z = min(x + 7, end)
+            cv2.line(view, point(x, a*x+c), point(z, a*z+c), (210, 210, 210), 2, cv2.LINE_AA)
+        left, right = point(lo, a*lo+c), point(hi, a*hi+c)
+        cv2.line(view, left, right, (40, 235, 255), 3, cv2.LINE_AA)
+        for pos in (left, right):
+            cv2.circle(view, pos, 4, (40, 235, 255), -1, cv2.LINE_AA)
+    p1, p2 = lc.line_segment()
+    col = (40, 120, 230) if lc.active else CYAN
+    cv2.line(view, point(*p1), point(*p2), col, 4, cv2.LINE_AA)
+
+
 def mask_url(url):
     if "://" in url and "@" in url:
         scheme, rest = url.split("://", 1)
@@ -163,8 +201,8 @@ class Engine(threading.Thread):
         self.evidence = Evidence(self.R, self.db, self.dblock)
         lf = self.lane_file(kind)
         base = json.loads(lf.read_text(encoding="utf-8")) if lf.exists() else None
-        self.lc = LaneCounter(gate_x=self.cfg["gate_x"], baseline=base)
-        self.scene = SceneMonitor(); self._lane_saved = bool(base); self._lane_save_t = time.time()
+        self.lc = camera_counter(self.cfg, base)
+        self.scene = SceneMonitor(); self._lane_saved = self.lc.base["learned"]; self._lane_save_t = time.time()
         self.roi = None; self.counted = set()
         self.state.update(mode=kind, source=Path(value).name if kind == "test" else mask_url(value),
                           status="connecting", session_count=0, error=None, error_code=None, since=time.time(), lane=self.lc.snapshot())
@@ -177,7 +215,7 @@ class Engine(threading.Thread):
         action, x = self.lane_cmd; self.lane_cmd = None
         if action == "relearn":
             self.lane_file().unlink(missing_ok=True)
-            self.lc = LaneCounter(gate_x=self.cfg["gate_x"]); self._lane_saved = False
+            self.lc = camera_counter(self.cfg); self._lane_saved = False
             self._log(t, "line", f"relearn lane, line reset to {self.lc.line:.0f}")
         elif action in ("lock", "unlock"):
             self.lc.locked = action == "lock"
@@ -204,9 +242,7 @@ class Engine(threading.Thread):
                 self.evidence.end(e[1], e[2])
 
     def _draw(self, crop, tracks):
-        view = crop.copy(); p1, p2 = self.lc.line_segment()              # across the belt, perpendicular to the bag path
-        col = CYAN if not self.lc.active else (40, 120, 230)                 # line turns orange while an anomaly is open
-        cv2.line(view, tuple(map(int, p1)), tuple(map(int, p2)), col, 3, cv2.LINE_AA)
+        view = crop.copy()
         for x1, y1, x2, y2, i in tracks:
             x1, y1, x2, y2, i = int(x1), int(y1), int(x2), int(y2), int(i)
             c = GREEN if i in self.counted else WHITE
@@ -214,6 +250,7 @@ class Engine(threading.Thread):
             label = f"{i}"; (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
             cv2.rectangle(view, (x1, y1 - th - 6), (x1 + tw + 8, y1), c, -1)
             cv2.putText(view, label, (x1 + 4, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.45, BLACK, 1, cv2.LINE_AA)
+        draw_lane(view, self.lc)
         return view
 
     def run(self):
@@ -299,8 +336,7 @@ class Engine(threading.Thread):
             return None
         f = self.raw.copy(); x1, y1, x2, y2 = self.roi
         cv2.rectangle(f, (x1, y1), (x2, y2), CYAN, 3)
-        sx = (x2 - x1) / 640; p1, p2 = self.lc.line_segment()
-        cv2.line(f, (int(x1 + p1[0] * sx), int(y1 + p1[1] * sx)), (int(x1 + p2[0] * sx), int(y1 + p2[1] * sx)), GREEN, 3)
+        draw_lane(f[y1:y2, x1:x2], self.lc)
         f = cv2.resize(f, (960, int(f.shape[0] * 960 / f.shape[1])))
         ok, buf = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 80])
         return buf.tobytes() if ok else None

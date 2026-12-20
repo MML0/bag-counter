@@ -24,6 +24,8 @@ device: auto       # auto = NVIDIA GPU if present, Apple GPU (mps) on Macs, else
 
 # Geometry, in 1920x1080 camera pixels (scaled automatically if the stream is another size).
 roi: [448, 340, 1088, 700]     # belt crop the model was trained on (x1, y1, x2, y2)
+# Default ROI starts with the calibrated bag path y = 0.33018*x + 87.22.
+# For another camera, set initial_path: null or supply [slope, intercept].
 gate_x: 330                    # count line, x inside the crop; bags travel left -> right
 gate_y: [145, 250]             # count line top / bottom inside the crop
 

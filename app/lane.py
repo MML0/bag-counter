@@ -50,7 +50,8 @@ class Track:
 
 
 class LaneCounter:
-    def __init__(self, gate_x=330.0, segment=(115.0, 395.0), params=None, baseline=None):
+    def __init__(self, gate_x=330.0, segment=(115.0, 395.0), params=None, baseline=None, initial_fit=None):
+        self.initial_fit = initial_fit
         self.p = dict(P, **(params or {}))
         e, x = segment
         self.base = dict(entry=e, exit=x, seg=(e, x), speed=24.0, yfit=None, ystd=12.0, learned=False)
@@ -157,8 +158,8 @@ class LaneCounter:
     def along(self, x, y):
         """Position along the belt, in x pixels: the foot of the perpendicular from (x, y) onto the learned path
         y = a*x + c. The count line is perpendicular to that path, so 'crossed the line' = 'along' passed self.line.
-        Before a path is learned this is plain x (a vertical line)."""
-        yf = self.base.get("yfit")
+        Use the camera estimate until learned, or plain x without an estimate."""
+        yf = self.base.get("yfit") or self.initial_fit
         if yf is None: return x
         a, c = yf
         return (x + a * (y - c)) / (1 + a * a)
@@ -166,15 +167,15 @@ class LaneCounter:
     def line_segment(self, half=58.0, x=None):
         """End points (crop pixels) of the count line drawn across the belt, perpendicular to the bag path."""
         L = self.line if x is None else x
-        yf = self.base.get("yfit")
+        yf = self.base.get("yfit") or self.initial_fit
         if yf is None: return (L, 140.0), (L, 255.0)
         a, c = yf; n = (a * a + 1) ** 0.5; cy = a * L + c
         return (L + half * a / n, cy - half / n), (L - half * a / n, cy + half / n)
 
     def snapshot(self):
         b = self.base
-        return dict(recent_seg=self.recent_seg, line=self.line, locked=self.locked, state=self.state, seg=b["seg"], learned=b["learned"],
-                    break_zones=b.get("break_zones", [])[:20], yfit=b.get("yfit"), ystd=b.get("ystd"), base_line=self.base_line,
+        return dict(gate=self.line_segment(), recent_seg=self.recent_seg, line=self.line, locked=self.locked, state=self.state, seg=b["seg"], learned=b["learned"],
+                    break_zones=b.get("break_zones", [])[:20], yfit=b.get("yfit") or self.initial_fit, ystd=b.get("ystd"), base_line=self.base_line,
                     entry=b["entry"], exit=b["exit"], speed=b["speed"], active=dict(self.active))
 
     # ---------------- belt state
@@ -318,7 +319,7 @@ class LaneCounter:
             self.frags.append((tr.t, tr.x0, tr.x))       # moved a little, then disappeared
         if travel >= p["lane_min_travel"] and "handled" not in tr.flags:
             self.done.append(dict(t=tr.t, entry=tr.x0, exit=tr.x, travel=travel,
-                                  speed=travel / max(0.5, tr.t - tr.t0), pts=list(tr.hist)[::4]))
+                                  speed=travel / max(0.5, tr.t - tr.t0), pts=self._fit_points(tr)))
             seg_len = self._recent_seg_len()
             if not tr.counted:
                 how = None
@@ -408,10 +409,23 @@ class LaneCounter:
             return self.base["seg"][1] - self.base["seg"][0]
         return max(1.0, np.percentile([d["exit"] for d in r], 25) - np.percentile([d["entry"] for d in r], 75))
 
+    def _fit_points(self, tr):
+        # Undo provisional projection for calibration. Fitting projected
+        # coordinates directly would bias the new slope toward the seed.
+        pts = list(tr.hist)[::4]
+        if self.initial_fit and not self.base["learned"]:
+            a, c = self.initial_fit
+            return [(t, x * (1 + a*a) - a * (y - c), y) for t, x, y in pts]
+        return pts
+
     def _learn(self):
         b = self.base
         if b["learned"] or len(self.done) < self.p["base_n"]: return
-        d = list(self.done)[: self.p["base_n"]]
+        d = list(self.done)[-self.p["base_n"]:]
+        # Starting behind stacked bags should not overwrite the camera
+        # direction or teach a small visible gap as the full normal belt.
+        if self.initial_fit and np.median([row["travel"] for row in d]) < (b["exit"] - b["entry"]) / 2:
+            return
         ent, ex = [x["entry"] for x in d], [x["exit"] for x in d]
         pts = np.array([(x, y) for dd in d for _, x, y in dd["pts"]])
         a, c = np.polyfit(pts[:, 0], pts[:, 1], 1); res = pts[:, 1] - (a * pts[:, 0] + c)
@@ -440,7 +454,17 @@ class LaneCounter:
                 if len(self.vanish_hits) >= p["vanish_n"]:
                     self._anomaly(ct, "vanished", {"id": cid, "x": cx, "n": len(self.vanish_hits)}); self.vanish_hits.clear()
         self.vanish_cand = still_c
-        if len(r) < p["recent_min"]: return
+        # On restart, move early only if all paths agree on both edges.
+        # Keep the normal sample requirement for alarms and mixed tracks.
+        if len(r) < p["recent_min"]:
+            if self.initial_fit and len(r) >= 5:
+                window = self._window([(d["entry"], d["exit"]) for d in r])
+                if window:
+                    lo, hi = window
+                    consistent = all(abs(d["entry"] - lo) < 25 and abs(d["exit"] - hi) < 25 for d in r)
+                    if consistent and (not b["learned"] or not lo < self.line < hi):
+                        self._center(t, lo, hi)
+            return
         window = self._window([(d["entry"], d["exit"]) for d in r])
         if not window:
             return
@@ -484,7 +508,7 @@ class LaneCounter:
         if self.base_line is None and b["learned"]:
             normal = list(self.done)[-60:]
             self.base_line = self._best_line(normal, b["entry"] + 30, b["exit"] - 60) or (b["seg"][0] + b["seg"][1]) / 2
-        if covered or "lane_blocked" in self.active:
+        if covered or "lane_blocked" in self.active or (self.initial_fit and not b["learned"]):
             self._center(t, a, z)
             return
         target = self.base_line if self.base_line is not None else self.line

@@ -2,6 +2,13 @@
 
 Download the Windows app from the release page: `BagCounter-<version>-windows.zip`. **Extract it first** (right-click → Extract All), then run `BagCounter\BagCounter.exe` from the extracted folder.
 
+## v1.1.2
+
+### Diagonal conveyor display
+- The camera stream, camera check and admin diagram now show the same perpendicular counting line. Yellow marks the estimated bag path in view. Dashes show the rest of the reference route.
+- The default camera crop starts with a provisional diagonal calibration. The app waits for longer tracks before saving a new full route, so a narrow opening at startup does not become the normal belt.
+- Five consistent paths can bring an out-of-view line back into the opening during startup. Manual locks still take priority.
+
 ## v1.1.1
 
 ### Counting through partial obstructions
